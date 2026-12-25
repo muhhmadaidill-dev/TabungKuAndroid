@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.sp
 import java.text.NumberFormat
 import java.util.Locale
 
-data class Transaksi(val judul: String, val jumlah: Long)
+data class Transaksi(val judul: String, val jumlah: Long, val waktu: Long = System.currentTimeMillis())
 
 // Warna tema: ubah di sini kalau mau ganti
 private val Latar = listOf(Color(0xFF042F2E), Color(0xFF065F46), Color(0xFF0F766E))
@@ -110,7 +110,7 @@ class MainActivity : ComponentActivity() {
             .mapNotNull { baris ->
                 val bagian = baris.split("|")
                 val jumlah = bagian.getOrNull(1)?.toLongOrNull()
-                if (jumlah == null) null else Transaksi(bagian[0], jumlah)
+                if (jumlah == null) null else Transaksi(bagian[0], jumlah, bagian.getOrNull(2)?.toLongOrNull() ?: 0L)
             }
 
         setContent {
@@ -147,7 +147,7 @@ class MainActivity : ComponentActivity() {
                 data.edit()
                     .putLong("saldo", saldo)
                     .putLong("target", target)
-                    .putString("riwayat", riwayat.joinToString("\n") { "${it.judul}|${it.jumlah}" })
+                    .putString("riwayat", riwayat.joinToString("\n") { "${it.judul}|${it.jumlah}|${it.waktu}" })
                     .apply()
                 jenis = ""
             }
@@ -241,6 +241,10 @@ class MainActivity : ComponentActivity() {
                                         Tombol("−", "Ambil") { buka("Ambil") }
                                         Tombol("◎", "Target") { buka("Target") }
                                     }
+                                }
+                                item(key = "insight") {
+                                    Insight(riwayat, saldo, target, ::rupiah,
+                                        Modifier.efekScroll(daftar, "insight").fillMaxWidth().kaca().padding(22.dp))
                                 }
                             }
 
