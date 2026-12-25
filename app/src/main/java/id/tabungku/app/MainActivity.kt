@@ -25,10 +25,21 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Muat data yang tersimpan di HP
+        val data = getSharedPreferences("tabungku", MODE_PRIVATE)
+        val saldoAwal = data.getLong("saldo", 0L)
+        val riwayatAwal = data.getString("riwayat", "").orEmpty()
+            .lines()
+            .mapNotNull { baris ->
+                val bagian = baris.split("|")
+                val jumlah = bagian.getOrNull(1)?.toLongOrNull()
+                if (jumlah == null) null else Transaksi(bagian[0], jumlah)
+            }
+
         setContent {
-            var saldo by remember { mutableLongStateOf(0L) }
+            var saldo by remember { mutableLongStateOf(saldoAwal) }
             var riwayat by remember {
-                mutableStateOf(listOf<Transaksi>())
+                mutableStateOf(riwayatAwal)
             }
             var nominal by remember { mutableStateOf("") }
             var dialog by remember { mutableStateOf(false) }
@@ -161,6 +172,17 @@ class MainActivity : ComponentActivity() {
                                         riwayat = listOf(
                                             Transaksi(jenis, angka)
                                         ) + riwayat
+
+                                        // Simpan ke HP
+                                        data.edit()
+                                            .putLong("saldo", saldo)
+                                            .putString(
+                                                "riwayat",
+                                                riwayat.joinToString("\n") {
+                                                    "${it.judul}|${it.jumlah}"
+                                                }
+                                            )
+                                            .apply()
 
                                         dialog = false
                                         pesan = ""
