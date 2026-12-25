@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TabungKu</string>
+    <string name="shortcut_nabung_short">Nabung Cepat</string>
+    <string name="shortcut_nabung_long">Tambah Tabungan Cepat</string>
+    <string name="shortcut_ambil_short">Catat Ambil</string>
+    <string name="shortcut_ambil_long">Catat Pengambilan Saldo</string>
+</resources>

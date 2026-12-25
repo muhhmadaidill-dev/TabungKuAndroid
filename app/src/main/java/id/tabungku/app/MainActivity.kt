@@ -148,6 +148,7 @@ private fun batasWaktuFilter(filter: String): Long {
 
 class MainActivity : ComponentActivity() {
     private var bukaNabungDariIntent by mutableStateOf(false)
+    private var bukaAmbilDariIntent by mutableStateOf(false)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -155,6 +156,10 @@ class MainActivity : ComponentActivity() {
         if (intent.getBooleanExtra("buka_nabung", false)) {
             bukaNabungDariIntent = true
             intent.removeExtra("buka_nabung")
+        }
+        if (intent.getBooleanExtra("buka_ambil", false)) {
+            bukaAmbilDariIntent = true
+            intent.removeExtra("buka_ambil")
         }
     }
 
@@ -169,13 +174,17 @@ class MainActivity : ComponentActivity() {
             bukaNabungDariIntent = true
             intent.removeExtra("buka_nabung")
         }
+        if (intent?.getBooleanExtra("buka_ambil", false) == true) {
+            bukaAmbilDariIntent = true
+            intent.removeExtra("buka_ambil")
+        }
 
         val prefs = getSharedPreferences("tabungku", MODE_PRIVATE)
-        val (riwayatDimuat, targetsAwal) = muatData(prefs)
+        val (riwayatDimuat, targetsAwal) = muatDataDariDb(this, prefs)
         val pengaturanDimuat = muatPengaturan(prefs)
         val (riwayatAwal, pengaturanAwal) = prosesTransaksiBerulang(riwayatDimuat, pengaturanDimuat)
         if (riwayatAwal !== riwayatDimuat) {
-            simpanData(prefs, riwayatAwal, targetsAwal)
+            simpanDataKeDb(this, prefs, riwayatAwal, targetsAwal)
             simpanPengaturan(prefs, pengaturanAwal)
         }
 
@@ -268,6 +277,14 @@ class MainActivity : ComponentActivity() {
             var tampilDialogNama by remember { mutableStateOf(false) }
             var modeDialogPin by remember { mutableStateOf<String?>(null) }
             var tampilKonfirmasiReset by remember { mutableStateOf(false) }
+            var tampilDialogDompet by remember { mutableStateOf(false) }
+            var tampilDialogTemplate by remember { mutableStateOf(false) }
+            var tampilDialogAlokasi by remember { mutableStateOf(false) }
+            var tampilDialogTantangan by remember { mutableStateOf(false) }
+            var tampilDialogSimulasi by remember { mutableStateOf(false) }
+            var pendingBackup by remember { mutableStateOf<DataBackupLengkap?>(null) }
+            var pdfTahunFilter by remember { mutableStateOf<Int?>(null) }
+            var pdfBulanFilter by remember { mutableStateOf<Int?>(null) }
 
             // State filter & pencarian Riwayat
             var kataKunci by remember { mutableStateOf("") }
@@ -303,7 +320,7 @@ class MainActivity : ComponentActivity() {
                 val lama = riwayat
                 riwayat = riwayatBaru
                 targets = targetsBaru
-                simpanData(prefs, riwayatBaru, targetsBaru)
+                simpanDataKeDb(this@MainActivity, prefs, riwayatBaru, targetsBaru)
                 perbaruiSemuaWidget(this@MainActivity)
                 cekKonfetiTarget(lama, riwayatBaru, targetsBaru)
             }
@@ -367,6 +384,12 @@ class MainActivity : ComponentActivity() {
                     bukaNabungDariIntent = false
                 }
             }
+            LaunchedEffect(bukaAmbilDariIntent, terkunci) {
+                if (bukaAmbilDariIntent && !terkunci) {
+                    bukaTambahTransaksi("Ambil")
+                    bukaAmbilDariIntent = false
+                }
+            }
 
             val izinNotifLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()
@@ -405,10 +428,33 @@ class MainActivity : ComponentActivity() {
                 if (uri == null) return@rememberLauncherForActivityResult
                 runCatching {
                     contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(eksporCsv(riwayat, targets).toByteArray(Charsets.UTF_8))
+                        out.write(eksporCsv(riwayat, targets, pengaturan).toByteArray(Charsets.UTF_8))
                     } ?: error("Gagal membuka file.")
                 }.onSuccess { beriTahu("Berhasil mengekspor data ke CSV.") }
                     .onFailure { beriTahu("Gagal mengekspor CSV: ${it.message}") }
+            }
+
+            val imporCsvLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                runCatching {
+                    val isi = contentResolver.openInputStream(uri)?.use { input ->
+                        input.bufferedReader(Charsets.UTF_8).readText()
+                    } ?: error("Gagal membaca file CSV.")
+                    imporCsv(isi, targets, pengaturan)
+                }.onSuccess { baru ->
+                    if (baru.isEmpty()) {
+                        beriTahu("Tidak ada transaksi valid ditemukan di file CSV.")
+                    } else {
+                        val (gabung, _) = gabungData(riwayat, targets, baru, emptyList())
+                        simpanSemua(gabung, targets)
+                        tampilDialogBackup = false
+                        beriTahu("Berhasil mengimpor ${baru.size} transaksi dari CSV.")
+                    }
+                }.onFailure {
+                    beriTahu("Gagal mengimpor CSV: ${it.message}")
+                }
             }
 
             val eksporJsonLauncher = rememberLauncherForActivityResult(
@@ -417,10 +463,36 @@ class MainActivity : ComponentActivity() {
                 if (uri == null) return@rememberLauncherForActivityResult
                 runCatching {
                     contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(eksporJson(riwayat, targets).toByteArray(Charsets.UTF_8))
+                        out.write(eksporJson(riwayat, targets, pengaturan).toByteArray(Charsets.UTF_8))
                     } ?: error("Gagal membuka file.")
-                }.onSuccess { beriTahu("Backup JSON berhasil disimpan.") }
+                }.onSuccess { beriTahu("Backup JSON lengkap berhasil disimpan.") }
                     .onFailure { beriTahu("Gagal menyimpan backup: ${it.message}") }
+            }
+
+            val autoBackupLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("application/json")
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                runCatching {
+                    contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                    contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                        out.write(eksporJson(riwayat, targets, pengaturan).toByteArray(Charsets.UTF_8))
+                    } ?: error("Gagal menulis file auto-backup.")
+                }.onSuccess {
+                    ubahPengaturan(
+                        pengaturan.copy(
+                            autoBackupAktif = true,
+                            autoBackupUri = uri.toString(),
+                            autoBackupTerakhir = System.currentTimeMillis()
+                        )
+                    )
+                    beriTahu("Auto-backup lokal aktif & cadangan pertama berhasil dibuat.")
+                }.onFailure {
+                    beriTahu("Gagal mengatur auto-backup: ${it.message}")
+                }
             }
 
             val eksporPdfLauncher = rememberLauncherForActivityResult(
@@ -429,7 +501,7 @@ class MainActivity : ComponentActivity() {
                 if (uri == null) return@rememberLauncherForActivityResult
                 runCatching {
                     contentResolver.openOutputStream(uri)?.use { out ->
-                        eksporLaporanPdf(out, riwayat, targets, pengaturan)
+                        eksporLaporanPdf(out, riwayat, targets, pengaturan, pdfTahunFilter, pdfBulanFilter)
                     } ?: error("Gagal membuka file.")
                 }.onSuccess { beriTahu("Laporan PDF berhasil disimpan.") }
                     .onFailure { beriTahu("Gagal membuat PDF: ${it.message}") }
@@ -455,11 +527,10 @@ class MainActivity : ComponentActivity() {
                     val isi = contentResolver.openInputStream(uri)?.use { input ->
                         input.bufferedReader(Charsets.UTF_8).readText()
                     } ?: error("Gagal membaca file.")
-                    imporJson(isi)
-                }.onSuccess { (riwayatBaru, targetsBaru) ->
-                    simpanSemua(riwayatBaru, targetsBaru)
+                    imporJsonLengkap(isi, pengaturan)
+                }.onSuccess { backup ->
                     tampilDialogBackup = false
-                    beriTahu("Backup dipulihkan: ${riwayatBaru.size} transaksi, ${targetsBaru.size} target.")
+                    pendingBackup = backup
                 }.onFailure {
                     beriTahu("Gagal memulihkan backup: ${it.message}")
                 }
@@ -1032,6 +1103,11 @@ class MainActivity : ComponentActivity() {
                                                 onBukaBudget = { tampilDialogBudget = true },
                                                 onBukaKategoriKustom = { tampilDialogKategori = true },
                                                 onBukaBerulang = { tampilDialogBerulang = true },
+                                                onBukaDompet = { tampilDialogDompet = true },
+                                                onBukaTemplate = { tampilDialogTemplate = true },
+                                                onBukaAlokasi = { tampilDialogAlokasi = true },
+                                                onBukaTantangan = { tampilDialogTantangan = true },
+                                                onBukaSimulasi = { tampilDialogSimulasi = true },
                                                 onBukaTransfer = { tampilDialogTransfer = true },
                                                 onBukaPencapaian = { tampilDialogPencapaian = true },
                                                 onTogglePin = { aktif -> modeDialogPin = if (aktif) "buat" else "matikan" },
@@ -1092,7 +1168,7 @@ class MainActivity : ComponentActivity() {
                             saldoSaatIni = saldo,
                             pengaturan = pengaturan,
                             tema = tema,
-                            onSimpan = { jenis, nominal, kategori, catatan, targetId, lampiranPath ->
+                            onSimpan = { jenis, nominal, kategori, catatan, targetId, lampiranPath, dompetId ->
                                 val edit = transaksiEdit
                                 val riwayatBaru = if (edit == null) {
                                     listOf(
@@ -1102,7 +1178,8 @@ class MainActivity : ComponentActivity() {
                                             kategori = kategori,
                                             catatan = catatan,
                                             targetId = targetId,
-                                            lampiranPath = lampiranPath
+                                            lampiranPath = lampiranPath,
+                                            dompetId = dompetId
                                         )
                                     ) + riwayat
                                 } else {
@@ -1114,7 +1191,8 @@ class MainActivity : ComponentActivity() {
                                                 kategori = kategori,
                                                 catatan = catatan,
                                                 targetId = targetId,
-                                                lampiranPath = lampiranPath
+                                                lampiranPath = lampiranPath,
+                                                dompetId = dompetId
                                             )
                                         } else it
                                     }
@@ -1129,7 +1207,7 @@ class MainActivity : ComponentActivity() {
                                 beriTahu(if (edit == null) "Transaksi disimpan." else "Transaksi diperbarui.")
                                 null
                             },
-                            onSimpanSplit = { _, kategori, catatan, alokasi, lampiranPath ->
+                            onSimpanSplit = { _, kategori, catatan, alokasi, lampiranPath, dompetId ->
                                 val waktu = System.currentTimeMillis()
                                 val baru = alokasi.map { (tid, bagian) ->
                                     Transaksi(
@@ -1139,7 +1217,8 @@ class MainActivity : ComponentActivity() {
                                         kategori = kategori,
                                         catatan = if (catatan.isNotBlank()) "$catatan (Split)" else "Split Target",
                                         targetId = tid,
-                                        lampiranPath = lampiranPath
+                                        lampiranPath = lampiranPath,
+                                        dompetId = dompetId
                                     )
                                 }
                                 getarHalus(kuat = true)
@@ -1252,15 +1331,22 @@ class MainActivity : ComponentActivity() {
                         DialogBackup(
                             jumlahTransaksi = riwayat.size,
                             jumlahTarget = targets.size,
+                            autoBackupAktif = pengaturan.autoBackupAktif,
+                            autoBackupTerakhir = pengaturan.autoBackupTerakhir,
                             onEksporCsv = {
                                 tampilDialogBackup = false
                                 eksporCsvLauncher.launch("TabungKu_$stempel.csv")
+                            },
+                            onImporCsv = {
+                                imporCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*"))
                             },
                             onEksporJson = {
                                 tampilDialogBackup = false
                                 eksporJsonLauncher.launch("TabungKu_Backup_$stempel.json")
                             },
-                            onEksporPdf = {
+                            onEksporPdf = { tahun, bulan ->
+                                pdfTahunFilter = tahun
+                                pdfBulanFilter = bulan
                                 tampilDialogBackup = false
                                 eksporPdfLauncher.launch("TabungKu_Laporan_$stempel.pdf")
                             },
@@ -1271,7 +1357,123 @@ class MainActivity : ComponentActivity() {
                             onImporJson = {
                                 imporJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                             },
+                            onAturAutoBackup = {
+                                tampilDialogBackup = false
+                                autoBackupLauncher.launch("TabungKu_AutoBackup.json")
+                            },
                             onTutup = { tampilDialogBackup = false }
+                        )
+                    }
+
+                    pendingBackup?.let { backup ->
+                        AlertDialog(
+                            onDismissRequest = { pendingBackup = null },
+                            title = { Text("Pulihkan Backup JSON") },
+                            text = {
+                                Text(
+                                    "Ditemukan ${backup.riwayat.size} transaksi & ${backup.targets.size} target" +
+                                        (if (backup.pengaturan != null) " beserta setelan lengkap." else ".") +
+                                        "\n\nPilih mode pemulihan:"
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    val (gabungR, gabungT) = gabungData(riwayat, targets, backup.riwayat, backup.targets)
+                                    simpanSemua(gabungR, gabungT)
+                                    pendingBackup = null
+                                    beriTahu("Data digabung: ${gabungR.size} transaksi, ${gabungT.size} target.")
+                                }) { Text("Gabung (Merge)", fontWeight = FontWeight.Bold) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = {
+                                    simpanSemua(backup.riwayat, backup.targets)
+                                    backup.pengaturan?.let { ubahPengaturan(it) }
+                                    pendingBackup = null
+                                    beriTahu("Backup dipulihkan (timpa): ${backup.riwayat.size} transaksi, ${backup.targets.size} target.")
+                                }) { Text("Timpa Semua", color = Color(0xFFFCA5A5)) }
+                            }
+                        )
+                    }
+
+                    if (tampilDialogDompet) {
+                        DialogDompet(
+                            riwayat = riwayat,
+                            pengaturan = pengaturan,
+                            tema = tema,
+                            onSimpanDompetKustom = { listBaru ->
+                                ubahPengaturan(pengaturan.copy(dompetKustom = listBaru))
+                                beriTahu("Daftar dompet diperbarui.")
+                            },
+                            onTutup = { tampilDialogDompet = false }
+                        )
+                    }
+
+                    if (tampilDialogTemplate) {
+                        DialogTemplate(
+                            targets = targets,
+                            pengaturan = pengaturan,
+                            tema = tema,
+                            onSimpan = { listBaru ->
+                                ubahPengaturan(pengaturan.copy(templateTransaksi = listBaru))
+                                beriTahu("Template transaksi disimpan.")
+                            },
+                            onTutup = { tampilDialogTemplate = false }
+                        )
+                    }
+
+                    if (tampilDialogAlokasi) {
+                        DialogAlokasiOtomatis(
+                            targets = targets,
+                            pengaturan = pengaturan,
+                            tema = tema,
+                            onSimpan = { listBaru ->
+                                ubahPengaturan(pengaturan.copy(aturanAlokasi = listBaru))
+                                beriTahu("Aturan alokasi otomatis disimpan.")
+                            },
+                            onTutup = { tampilDialogAlokasi = false }
+                        )
+                    }
+
+                    if (tampilDialogTantangan) {
+                        DialogTantangan(
+                            targets = targets,
+                            pengaturan = pengaturan,
+                            tema = tema,
+                            onToggleItem = { tid, idx, selesaiBaru ->
+                                val listBaru = pengaturan.tantanganList.map { c ->
+                                    if (c.id != tid) c
+                                    else {
+                                        val setBaru = if (selesaiBaru) c.itemSelesai + idx else c.itemSelesai - idx
+                                        if (selesaiBaru) {
+                                            val nom = c.nominalUntukItem(idx)
+                                            val tx = Transaksi(
+                                                judul = "Tambah",
+                                                jumlah = nom,
+                                                kategori = "Umum",
+                                                catatan = "${c.nama} (#$idx)",
+                                                targetId = c.targetId
+                                            )
+                                            simpanSemua(listOf(tx) + riwayat, targets)
+                                            beriTahu("Kotak #$idx selesai (+${rupiah(nom)})!")
+                                        }
+                                        c.copy(itemSelesai = setBaru)
+                                    }
+                                }
+                                ubahPengaturan(pengaturan.copy(tantanganList = listBaru))
+                            },
+                            onSimpanDaftar = { listBaru ->
+                                ubahPengaturan(pengaturan.copy(tantanganList = listBaru))
+                            },
+                            onTutup = { tampilDialogTantangan = false }
+                        )
+                    }
+
+                    if (tampilDialogSimulasi) {
+                        DialogSimulasiTarget(
+                            targets = targets,
+                            terkumpulMap = terkumpulPerTarget,
+                            tema = tema,
+                            onTutup = { tampilDialogSimulasi = false }
                         )
                     }
 
@@ -1414,7 +1616,7 @@ class MainActivity : ComponentActivity() {
                             confirmButton = {
                                 TextButton(onClick = {
                                     tampilKonfirmasiReset = false
-                                    hapusSemuaData(prefs)
+                                    hapusSemuaDataDb(this@MainActivity, prefs)
                                     riwayat = emptyList()
                                     targets = emptyList()
                                     filterTarget = null

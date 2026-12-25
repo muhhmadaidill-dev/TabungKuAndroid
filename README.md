@@ -1,24 +1,39 @@
-# TabungKu (Android)
+# TabungKu (Android) — v4.0
 
-Aplikasi pencatat tabungan pribadi sederhana dengan tampilan modern.
+Aplikasi pencatat tabungan pribadi offline dengan tampilan *glassmorphism* modern berbasis Kotlin & Jetpack Compose.
 
-## Fitur
-- Saldo otomatis dihitung dari seluruh transaksi
-- Tambah tabungan dan catat penarikan (dibatasi agar saldo tidak negatif)
-- Kategori & catatan di setiap transaksi (misal: Gaji, Bonus, Jajan, Darurat)
-- Edit atau hapus riwayat transaksi (saldo otomatis dihitung ulang)
-- Banyak target tabungan (misal: HP Baru, Liburan, Dana Darurat) lengkap dengan progres per target
-- Pencarian & filter riwayat berdasarkan jenis (Nabung/Ambil) dan kategori
-- Insight keuangan bulanan, grafik 7 hari terakhir, perkiraan target tercapai, dan kategori terbesar
-- Ekspor data ke CSV (Excel/Sheets), backup lengkap JSON, dan pulihkan data dari JSON
-- Data tersimpan lokal di perangkat menggunakan SharedPreferences (dengan migrasi otomatis dari versi lama)
+## Fitur Utama
+- **Multi-Dompet / Sumber Dana** — pisahkan saldo di *Tunai, BCA, GoPay, DANA, OVO*, atau tambahkan dompet kustom.
+- **Multi-Target Tabungan** — lengkap dengan emoji, tenggat waktu (deadline), progres bar, animasi konfeti saat tercapai, dan transfer antar target.
+- **Alokasi Otomatis (Split Nabung)** — simpan aturan pembagian persentase berdasarkan kategori (misal: *Gaji* → 50% Dana Darurat, 50% Liburan) dan terapkan 1 tap saat menabung.
+- **Tantangan Nabung (Savings Challenge)** — tantangan *30 Hari*, *52 Minggu*, dan *Grid 20 Kotak* interaktif yang otomatis mencatat transaksi saat kotak dicentang.
+- **Template Transaksi Cepat** — simpan preset transaksi harian agar pencatatan lebih praktis.
+- **Kalkulator Simulasi Target** — hitung kebutuhan nabung per hari, minggu, dan bulan berdasarkan durasi target.
+- **Transaksi Berulang & Lampiran Bukti** — jadwal nabung/ambil otomatis (Harian/Mingguan/Bulanan) dan lampiran foto struk.
+- **Insight & Grafik Interaktif** — ringkasan bulanan, budget pengeluaran bulanan, grafik garis pertumbuhan saldo (1B/3B/1T), grafik batang 7 hari, serta **donut chart** distribusi kategori Masuk vs Keluar.
+- **Laporan PDF Multi-Halaman, Kartu PNG, CSV & Backup JSON Lengkap**:
+  - Ekspor PDF multi-halaman dengan pilihan periode (*Bulan Ini / Bulan Lalu / Semua*) dan ringkasan saldo per dompet.
+  - Ekspor **Kartu Ringkasan Kaca (PNG)** untuk dibagikan.
+  - Ekspor & **Impor CSV** (kompatibel Excel/Sheets).
+  - Cadangkan **JSON Lengkap** (data transaksi, target, **dan** seluruh setelan/dompet/template/tantangan) dengan opsi pemulihan **Gabung (Merge)** atau **Timpa Semua**.
+  - **Auto-Backup Lokal** ke file pilihan via Storage Access Framework (SAF).
+- **Keamanan & Personalisasi** — kunci PIN 4 digit + biometrik, mode sembunyikan saldo, 4 tema kaca (*Emerald, Midnight, Purple, Sunset*), pengaturan transparansi kaca & skala teks, serta haptic feedback.
+- **Pengingat Pintar, Widget, Shortcuts & Quick Tile**:
+  - Pengingat harian/mingguan dengan opsi *"hanya jika hari ini belum nabung"*.
+  - Otomatis terjadwal ulang setelah HP restart (`BOOT_COMPLETED`).
+  - Widget layar utama, **App Shortcuts** (Nabung Cepat & Catat Ambil), dan **Quick Settings Tile**.
+- **Penyimpanan Lokal SQLite** — menggunakan SQLite berindeks (`TabungKuDbHelper`) dengan migrasi otomatis dari SharedPreferences versi lama.
 
-## Cara membuka
-1. Ekstrak ZIP ini.
-2. Buka Android Studio.
-3. Pilih **Open**, lalu pilih folder `TabungKuAndroid`.
-4. Tunggu Gradle selesai melakukan sinkronisasi.
-5. Jalankan ke emulator atau HP Android melalui USB debugging.
+## Pengujian
+```bash
+gradle testDebugUnitTest
+```
+
+## Cara Membuka
+1. Buka Android Studio.
+2. Pilih **Open**, lalu arahkan ke folder `TabungKuAndroid`.
+3. Tunggu Gradle selesai melakukan sinkronisasi.
+4. Jalankan ke emulator atau perangkat Android.
 
 ## Catatan
-Ini adalah aplikasi pencatat tabungan offline, bukan aplikasi bank. Aplikasi tidak terhubung ke rekening, tidak memproses pembayaran, dan data tersimpan hanya di perangkat. Untuk penggunaan nyata, buat cadangan data secara berkala.
+Ini adalah aplikasi pencatat tabungan **offline** pribadi, bukan aplikasi bank. Aplikasi tidak terhubung ke rekening dan tidak memproses pembayaran. Buat cadangan data secara berkala.

@@ -15,31 +15,46 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-// Ekspor laporan bulanan rapi dalam format PDF (native Android PdfDocument)
+// Ekspor laporan bulanan rapi multi-halaman dalam format PDF (native Android PdfDocument)
 fun eksporLaporanPdf(
     output: OutputStream,
     riwayat: List<Transaksi>,
     targets: List<TargetTabungan>,
-    pengaturan: PengaturanApp
+    pengaturan: PengaturanApp,
+    tahunFilter: Int? = null,
+    bulanFilter: Int? = null // 0..11 (Calendar.JANUARY..DECEMBER), null = semua bulan
 ) {
     val pdf = PdfDocument()
-    val halamanInfo = PdfDocument.PageInfo.Builder(595, 842, 1).create()
-    val halaman = pdf.startPage(halamanInfo)
-    val canvas = halaman.canvas
+    val pageW = 595
+    val pageH = 842
+    var nomorHalaman = 1
+    var halaman = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, nomorHalaman).create())
+    var canvas = halaman.canvas
 
     val saldo = hitungSaldo(riwayat)
     val totalTarget = targets.sumOf { it.nominal }
-    val awalBulan = Calendar.getInstance().apply {
-        set(Calendar.HOUR_OF_DAY, 0)
-        set(Calendar.MINUTE, 0)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-        set(Calendar.DAY_OF_MONTH, 1)
-    }.timeInMillis
-    val bulanIni = riwayat.filter { !it.isTransfer && it.waktu >= awalBulan }
-    val masuk = bulanIni.filter { it.judul == "Tambah" }.sumOf { it.jumlah }
-    val keluar = bulanIni.filter { it.judul == "Ambil" }.sumOf { it.jumlah }
-    val namaBulan = SimpleDateFormat("MMMM yyyy", Locale("in", "ID")).format(Date())
+
+    val labelPeriode: String
+    val transaksiPeriode: List<Transaksi>
+    if (tahunFilter != null && bulanFilter != null) {
+        val calMulai = Calendar.getInstance().apply {
+            set(tahunFilter, bulanFilter, 1, 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val calAkhir = Calendar.getInstance().apply {
+            timeInMillis = calMulai.timeInMillis
+            add(Calendar.MONTH, 1)
+        }
+        labelPeriode = SimpleDateFormat("MMMM yyyy", Locale("in", "ID")).format(Date(calMulai.timeInMillis))
+        transaksiPeriode = riwayat.filter { it.waktu in calMulai.timeInMillis until calAkhir.timeInMillis }
+    } else {
+        labelPeriode = "Semua Periode"
+        transaksiPeriode = riwayat
+    }
+
+    val nonTransfer = transaksiPeriode.filter { !it.isTransfer }
+    val masuk = nonTransfer.filter { it.judul == "Tambah" }.sumOf { it.jumlah }
+    val keluar = nonTransfer.filter { it.judul == "Ambil" }.sumOf { it.jumlah }
 
     val catJudul = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = AColor.parseColor("#042F2E")
@@ -48,20 +63,20 @@ fun eksporLaporanPdf(
     }
     val catSub = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = AColor.parseColor("#475569")
-        textSize = 12f
+        textSize = 11f
     }
     val catSeksi = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = AColor.parseColor("#065F46")
-        textSize = 14f
+        textSize = 13f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     val catTeks = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = AColor.parseColor("#0F172A")
-        textSize = 11f
+        textSize = 10f
     }
     val catTeksTebal = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = AColor.parseColor("#0F172A")
-        textSize = 12f
+        textSize = 10.5f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
     val catGaris = Paint().apply {
@@ -72,63 +87,96 @@ fun eksporLaporanPdf(
         color = AColor.parseColor("#ECFDF5")
     }
 
-    var y = 56f
+    fun tulisFooter() {
+        canvas.drawText("Dibuat oleh TabungKu v4.0 • By Muhammad Aidil", 44f, 822f, catSub)
+        canvas.drawText("Hal. $nomorHalaman", 515f, 822f, catSub)
+    }
+
+    fun halamanBaru(): Float {
+        tulisFooter()
+        pdf.finishPage(halaman)
+        nomorHalaman++
+        halaman = pdf.startPage(PdfDocument.PageInfo.Builder(pageW, pageH, nomorHalaman).create())
+        canvas = halaman.canvas
+        canvas.drawText("Laporan TabungKu — $labelPeriode (lanjutan)", 44f, 40f, catSub)
+        canvas.drawLine(44f, 48f, 551f, 48f, catGaris)
+        return 68f
+    }
+
+    var y = 54f
     canvas.drawText("Laporan TabungKu", 44f, y, catJudul)
-    y += 20f
+    y += 18f
     val pemilik = pengaturan.namaPanggilan.ifBlank { "Pengguna TabungKu" }
-    canvas.drawText("Periode: $namaBulan • $pemilik", 44f, y, catSub)
-    y += 24f
+    canvas.drawText("Periode: $labelPeriode • $pemilik", 44f, y, catSub)
+    y += 20f
 
     canvas.drawRoundRect(RectF(44f, y, 551f, y + 86f), 12f, 12f, catKotak)
-    canvas.drawText("Total Saldo: ${rupiah(saldo)}", 60f, y + 28f, catTeksTebal)
-    canvas.drawText("Total Target: ${rupiah(totalTarget)}", 310f, y + 28f, catTeksTebal)
-    canvas.drawText("Masuk Bulan Ini: ${rupiah(masuk)}", 60f, y + 54f, catTeks)
-    canvas.drawText("Keluar Bulan Ini: ${rupiah(keluar)}", 310f, y + 54f, catTeks)
-    canvas.drawText("Bersih Bulan Ini: ${rupiah(masuk - keluar)}", 60f, y + 74f, catTeksTebal)
-    y += 116f
+    canvas.drawText("Total Saldo: ${rupiah(saldo)}", 60f, y + 26f, catTeksTebal)
+    canvas.drawText("Total Target: ${rupiah(totalTarget)}", 310f, y + 26f, catTeksTebal)
+    canvas.drawText("Masuk Periode: ${rupiah(masuk)}", 60f, y + 50f, catTeks)
+    canvas.drawText("Keluar Periode: ${rupiah(keluar)}", 310f, y + 50f, catTeks)
+    canvas.drawText("Bersih Periode: ${rupiah(masuk - keluar)}", 60f, y + 72f, catTeksTebal)
+    canvas.drawText("Jumlah Transaksi: ${transaksiPeriode.size}", 310f, y + 72f, catTeks)
+    y += 110f
+
+    // Ringkasan per Dompet
+    val perDompet = saldoPerDompet(riwayat, pengaturan)
+    canvas.drawText("Saldo per Dompet", 44f, y, catSeksi)
+    y += 16f
+    daftarDompet(pengaturan).filter { (perDompet[it.id] ?: 0L) != 0L || it.id == "tunai" }.forEach { d ->
+        if (y > 780f) y = halamanBaru()
+        canvas.drawText(d.nama, 44f, y, catTeksTebal)
+        canvas.drawText(rupiah(perDompet[d.id] ?: 0L), 220f, y, catTeks)
+        y += 15f
+    }
+
+    y += 8f
+    canvas.drawLine(44f, y, 551f, y, catGaris)
+    y += 18f
 
     canvas.drawText("Ringkasan Target", 44f, y, catSeksi)
-    y += 18f
+    y += 16f
     if (targets.isEmpty()) {
         canvas.drawText("Belum ada target tabungan.", 44f, y, catSub)
-        y += 20f
+        y += 16f
     } else {
-        targets.take(6).forEach { t ->
+        targets.forEach { t ->
+            if (y > 780f) y = halamanBaru()
             val terkumpul = terkumpulUntukTarget(riwayat, t.id)
             val pct = ((terkumpul * 100L) / t.nominal.coerceAtLeast(1L)).coerceIn(0L, 100L)
             canvas.drawText("${t.nama} ($pct%)", 44f, y, catTeksTebal)
-            canvas.drawText("${rupiah(terkumpul)} / ${rupiah(t.nominal)}", 330f, y, catTeks)
-            y += 18f
+            canvas.drawText("${rupiah(terkumpul)} / ${rupiah(t.nominal)}", 320f, y, catTeks)
+            y += 16f
         }
     }
 
-    y += 14f
+    y += 10f
     canvas.drawLine(44f, y, 551f, y, catGaris)
-    y += 22f
-    canvas.drawText("Transaksi Terbaru (Maks. 22)", 44f, y, catSeksi)
-    y += 18f
+    y += 20f
+    canvas.drawText("Daftar Transaksi (${transaksiPeriode.size})", 44f, y, catSeksi)
+    y += 16f
 
-    val fmt = SimpleDateFormat("d MMM, HH:mm", Locale("in", "ID"))
-    val daftarCetak = riwayat.take(22)
-    if (daftarCetak.isEmpty()) {
-        canvas.drawText("Belum ada transaksi.", 44f, y, catSub)
+    val fmt = SimpleDateFormat("d MMM yyyy, HH:mm", Locale("in", "ID"))
+    if (transaksiPeriode.isEmpty()) {
+        canvas.drawText("Tidak ada transaksi pada periode ini.", 44f, y, catSub)
     } else {
-        daftarCetak.forEach { t ->
-            if (y > 800f) return@forEach
+        transaksiPeriode.forEach { t ->
+            if (y > 785f) y = halamanBaru()
             val jenis = when {
                 t.isTransfer -> "Transfer"
                 t.judul == "Tambah" -> "Nabung"
                 else -> "Ambil"
             }
             val tgl = if (t.waktu > 0L) fmt.format(Date(t.waktu)) else "-"
+            val dompet = dompetUntuk(t.dompetId, pengaturan).nama
             val tanda = if (t.judul == "Tambah") "+" else "−"
-            canvas.drawText("$tgl • $jenis (${t.kategori})", 44f, y, catTeks)
-            canvas.drawText("$tanda ${rupiah(t.jumlah)}", 420f, y, catTeksTebal)
-            y += 18f
+            canvas.drawText("$tgl • $jenis (${t.kategori}) • $dompet", 44f, y, catTeks)
+            canvas.drawText("$tanda ${rupiah(t.jumlah)}", 430f, y, catTeksTebal)
+            y += 15f
         }
     }
 
-    canvas.drawText("Dibuat oleh TabungKu • By Muhammad Aidil", 44f, 820f, catSub)
+    tulisFooter()
     pdf.finishPage(halaman)
     pdf.writeTo(output)
     pdf.close()

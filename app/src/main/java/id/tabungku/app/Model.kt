@@ -24,7 +24,8 @@ data class Transaksi(
     val kategori: String = "Umum",
     val targetId: String? = null,
     val isTransfer: Boolean = false,
-    val lampiranPath: String? = null
+    val lampiranPath: String? = null,
+    val dompetId: String = "tunai"
 )
 
 data class TargetTabungan(
@@ -41,6 +42,65 @@ data class KategoriItem(
     val emoji: String
 )
 
+data class DompetItem(
+    val id: String,
+    val nama: String,
+    val emoji: String = "💳",
+    val bawaan: Boolean = false
+)
+
+data class TemplateTransaksi(
+    val id: String = UUID.randomUUID().toString(),
+    val nama: String,
+    val judul: String, // "Tambah" atau "Ambil"
+    val jumlah: Long,
+    val kategori: String = "Umum",
+    val targetId: String? = null,
+    val dompetId: String = "tunai",
+    val catatan: String = "",
+    val emoji: String = "⚡"
+)
+
+data class AturanAlokasiItem(
+    val targetId: String,
+    val persen: Int
+)
+
+data class AturanAlokasi(
+    val id: String = UUID.randomUUID().toString(),
+    val nama: String,
+    val kategoriPemicu: String = "Gaji", // "Semua" atau nama kategori
+    val pembagian: List<AturanAlokasiItem> = emptyList(),
+    val aktif: Boolean = true
+)
+
+data class TantanganNabung(
+    val id: String = UUID.randomUUID().toString(),
+    val nama: String,
+    val jenis: String = "30_HARI", // "30_HARI", "52_MINGGU", "GRID_BEBAS"
+    val nominalPerItem: Long = 20_000L,
+    val totalItem: Int = 30,
+    val itemSelesai: Set<Int> = emptySet(),
+    val dibuat: Long = System.currentTimeMillis(),
+    val targetId: String? = null
+) {
+    fun nominalUntukItem(indeks: Int): Long = when (jenis) {
+        "52_MINGGU" -> nominalPerItem * (indeks.coerceAtLeast(1))
+        else -> nominalPerItem
+    }
+
+    val totalTarget: Long get() = (1..totalItem).sumOf { nominalUntukItem(it) }
+    val totalTerkumpul: Long get() = itemSelesai.filter { it in 1..totalItem }.sumOf { nominalUntukItem(it) }
+}
+
+data class HasilSimulasiTarget(
+    val sisa: Long,
+    val hariTersisa: Int,
+    val perHari: Long,
+    val perMinggu: Long,
+    val perBulan: Long
+)
+
 data class TransaksiBerulang(
     val id: String = UUID.randomUUID().toString(),
     val judul: String, // "Tambah" atau "Ambil"
@@ -51,7 +111,8 @@ data class TransaksiBerulang(
     val frekuensi: String = "Bulanan", // "Harian", "Mingguan", "Bulanan"
     val hariEksekusi: Int = 1, // 1..7 untuk Mingguan (Calendar.SUNDAY..SATURDAY), 1..28 untuk Bulanan
     val terakhirJalan: Long = 0L,
-    val aktif: Boolean = true
+    val aktif: Boolean = true,
+    val dompetId: String = "tunai"
 )
 
 data class Pencapaian(
@@ -81,14 +142,38 @@ data class PengaturanApp(
     val skalaTeks: Float = 1.0f,
     val kategoriKustomMasuk: List<KategoriItem> = emptyList(),
     val kategoriKustomKeluar: List<KategoriItem> = emptyList(),
-    val transaksiBerulang: List<TransaksiBerulang> = emptyList()
+    val transaksiBerulang: List<TransaksiBerulang> = emptyList(),
+    val dompetKustom: List<DompetItem> = emptyList(),
+    val templateTransaksi: List<TemplateTransaksi> = emptyList(),
+    val aturanAlokasi: List<AturanAlokasi> = emptyList(),
+    val tantanganList: List<TantanganNabung> = emptyList(),
+    val autoBackupAktif: Boolean = false,
+    val autoBackupUri: String = "",
+    val autoBackupTerakhir: Long = 0L
 )
 
 val KATEGORI_MASUK = listOf("Gaji", "Bonus", "Hadiah", "Usaha", "Umum")
 val KATEGORI_KELUAR = listOf("Jajan", "Belanja", "Tagihan", "Darurat", "Umum")
 val EMOJI_TARGET = listOf("🎯", "📱", "✈️", "🛡️", "💻", "🏍️", "🏠", "🎓", "💍", "🎮", "🛒", "💰")
 val EMOJI_KATEGORI = listOf("💼", "🎁", "🎉", "📈", "🍜", "🛍️", "🧾", "🚨", "☕", "🚗", "💊", "📚", "🎵", "🏋️", "🐶", "💸")
+val EMOJI_DOMPET = listOf("💵", "🏦", "💳", "💚", "💙", "💜", "🧡", "🪙", "💎", "🏛️")
 val NOMINAL_CEPAT = listOf(10_000L, 20_000L, 50_000L, 100_000L, 500_000L)
+
+val DOMPET_DEFAULT = listOf(
+    DompetItem("tunai", "Tunai", "💵", bawaan = true),
+    DompetItem("bca", "BCA", "🏦", bawaan = true),
+    DompetItem("gopay", "GoPay", "💚", bawaan = true),
+    DompetItem("dana", "DANA", "💙", bawaan = true),
+    DompetItem("ovo", "OVO", "💜", bawaan = true)
+)
+
+fun daftarDompet(pengaturan: PengaturanApp? = null): List<DompetItem> =
+    (DOMPET_DEFAULT + (pengaturan?.dompetKustom ?: emptyList())).distinctBy { it.id }
+
+fun dompetUntuk(dompetId: String?, pengaturan: PengaturanApp? = null): DompetItem {
+    val semua = daftarDompet(pengaturan)
+    return semua.firstOrNull { it.id == dompetId } ?: semua.first()
+}
 
 fun kategoriUntuk(jenis: String, pengaturan: PengaturanApp? = null): List<String> {
     val bawaan = if (jenis == "Tambah") KATEGORI_MASUK else KATEGORI_KELUAR
@@ -175,6 +260,45 @@ fun terkumpulUntukTarget(riwayat: List<Transaksi>, targetId: String): Long =
     riwayat.filter { it.targetId == targetId }
         .sumOf { if (it.judul == "Tambah") it.jumlah else -it.jumlah }
         .coerceAtLeast(0L)
+
+// Hitung saldo masing-masing dompet / sumber dana
+fun saldoPerDompet(
+    riwayat: List<Transaksi>,
+    pengaturan: PengaturanApp? = null
+): Map<String, Long> {
+    val hasil = LinkedHashMap<String, Long>()
+    daftarDompet(pengaturan).forEach { hasil[it.id] = 0L }
+    for (t in riwayat) {
+        if (t.isTransfer) continue
+        val key = t.dompetId.ifBlank { "tunai" }
+        val delta = if (t.judul == "Tambah") t.jumlah else -t.jumlah
+        hasil[key] = (hasil[key] ?: 0L) + delta
+    }
+    return hasil
+}
+
+// Kalkulator simulasi target tabungan
+fun hitungSimulasiTarget(
+    nominalTarget: Long,
+    terkumpul: Long,
+    durasiHari: Int
+): HasilSimulasiTarget {
+    val sisa = (nominalTarget - terkumpul).coerceAtLeast(0L)
+    val hari = durasiHari.coerceAtLeast(1)
+    if (sisa == 0L) {
+        return HasilSimulasiTarget(0L, hari, 0L, 0L, 0L)
+    }
+    val perHari = ceil(sisa.toDouble() / hari).toLong()
+    val perMinggu = ceil(sisa.toDouble() / (hari / 7.0).coerceAtLeast(1.0)).toLong()
+    val perBulan = ceil(sisa.toDouble() / (hari / 30.0).coerceAtLeast(1.0)).toLong()
+    return HasilSimulasiTarget(
+        sisa = sisa,
+        hariTersisa = hari,
+        perHari = perHari,
+        perMinggu = perMinggu,
+        perBulan = perBulan
+    )
+}
 
 // Hitung pengeluaran ("Ambil") bulan ini untuk Budget Bulanan
 fun pengeluaranBulanIni(riwayat: List<Transaksi>): Long {
@@ -344,7 +468,8 @@ fun prosesTransaksiBerulang(
                     waktu = sekarang,
                     catatan = rule.catatan.ifBlank { "Otomatis (${rule.frekuensi})" },
                     kategori = rule.kategori.ifBlank { "Umum" },
-                    targetId = rule.targetId
+                    targetId = rule.targetId,
+                    dompetId = rule.dompetId.ifBlank { "tunai" }
                 )
             )
             rule.copy(terakhirJalan = sekarang)
@@ -436,6 +561,13 @@ private const val KEY_SKALA_TEKS = "pref_skala_teks"
 private const val KEY_KATEGORI_MASUK = "pref_kat_masuk_json"
 private const val KEY_KATEGORI_KELUAR = "pref_kat_keluar_json"
 private const val KEY_BERULANG_JSON = "pref_berulang_json"
+private const val KEY_DOMPET_KUSTOM_JSON = "pref_dompet_kustom_json"
+private const val KEY_TEMPLATE_JSON = "pref_template_json"
+private const val KEY_ALOKASI_JSON = "pref_alokasi_json"
+private const val KEY_TANTANGAN_JSON = "pref_tantangan_json"
+private const val KEY_AUTOBACKUP_AKTIF = "pref_autobackup_aktif"
+private const val KEY_AUTOBACKUP_URI = "pref_autobackup_uri"
+private const val KEY_AUTOBACKUP_TERAKHIR = "pref_autobackup_terakhir"
 
 fun muatPengaturan(prefs: SharedPreferences): PengaturanApp {
     val hariRaw = prefs.getString(KEY_PENGINGAT_HARI, "1,2,3,4,5,6,7").orEmpty()
@@ -457,6 +589,22 @@ fun muatPengaturan(prefs: SharedPreferences): PengaturanApp {
         parseBerulangJson(JSONArray(prefs.getString(KEY_BERULANG_JSON, "[]") ?: "[]"))
     }.getOrDefault(emptyList())
 
+    val dompetKustom = runCatching {
+        parseDompetJson(JSONArray(prefs.getString(KEY_DOMPET_KUSTOM_JSON, "[]") ?: "[]"))
+    }.getOrDefault(emptyList())
+
+    val templates = runCatching {
+        parseTemplateJson(JSONArray(prefs.getString(KEY_TEMPLATE_JSON, "[]") ?: "[]"))
+    }.getOrDefault(emptyList())
+
+    val alokasi = runCatching {
+        parseAlokasiJson(JSONArray(prefs.getString(KEY_ALOKASI_JSON, "[]") ?: "[]"))
+    }.getOrDefault(emptyList())
+
+    val tantangan = runCatching {
+        parseTantanganJson(JSONArray(prefs.getString(KEY_TANTANGAN_JSON, "[]") ?: "[]"))
+    }.getOrDefault(emptyList())
+
     return PengaturanApp(
         tema = prefs.getString(KEY_TEMA, "Emerald").orEmpty().ifBlank { "Emerald" },
         sembunyikanSaldo = prefs.getBoolean(KEY_SEMBUNYI, false),
@@ -476,7 +624,14 @@ fun muatPengaturan(prefs: SharedPreferences): PengaturanApp {
         skalaTeks = prefs.getFloat(KEY_SKALA_TEKS, 1.0f).coerceIn(0.9f, 1.15f),
         kategoriKustomMasuk = katMasuk,
         kategoriKustomKeluar = katKeluar,
-        transaksiBerulang = berulang
+        transaksiBerulang = berulang,
+        dompetKustom = dompetKustom,
+        templateTransaksi = templates,
+        aturanAlokasi = alokasi,
+        tantanganList = tantangan,
+        autoBackupAktif = prefs.getBoolean(KEY_AUTOBACKUP_AKTIF, false),
+        autoBackupUri = prefs.getString(KEY_AUTOBACKUP_URI, "").orEmpty(),
+        autoBackupTerakhir = prefs.getLong(KEY_AUTOBACKUP_TERAKHIR, 0L)
     )
 }
 
@@ -501,6 +656,13 @@ fun simpanPengaturan(prefs: SharedPreferences, p: PengaturanApp) {
         .putString(KEY_KATEGORI_MASUK, kategoriKeJsonArray(p.kategoriKustomMasuk).toString())
         .putString(KEY_KATEGORI_KELUAR, kategoriKeJsonArray(p.kategoriKustomKeluar).toString())
         .putString(KEY_BERULANG_JSON, berulangKeJsonArray(p.transaksiBerulang).toString())
+        .putString(KEY_DOMPET_KUSTOM_JSON, dompetKeJsonArray(p.dompetKustom).toString())
+        .putString(KEY_TEMPLATE_JSON, templateKeJsonArray(p.templateTransaksi).toString())
+        .putString(KEY_ALOKASI_JSON, alokasiKeJsonArray(p.aturanAlokasi).toString())
+        .putString(KEY_TANTANGAN_JSON, tantanganKeJsonArray(p.tantanganList).toString())
+        .putBoolean(KEY_AUTOBACKUP_AKTIF, p.autoBackupAktif)
+        .putString(KEY_AUTOBACKUP_URI, p.autoBackupUri)
+        .putLong(KEY_AUTOBACKUP_TERAKHIR, p.autoBackupTerakhir)
         .apply()
 }
 
@@ -522,6 +684,175 @@ private fun parseKategoriJson(arr: JSONArray): List<KategoriItem> =
         }
     }
 
+private fun dompetKeJsonArray(list: List<DompetItem>): JSONArray =
+    JSONArray().apply {
+        list.forEach { d ->
+            put(
+                JSONObject()
+                    .put("id", d.id)
+                    .put("nama", d.nama)
+                    .put("emoji", d.emoji)
+            )
+        }
+    }
+
+private fun parseDompetJson(arr: JSONArray): List<DompetItem> =
+    buildList {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val nama = o.optString("nama").trim()
+            if (nama.isNotBlank()) {
+                add(
+                    DompetItem(
+                        id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
+                        nama = nama,
+                        emoji = o.optString("emoji", "💳").ifBlank { "💳" },
+                        bawaan = false
+                    )
+                )
+            }
+        }
+    }
+
+private fun templateKeJsonArray(list: List<TemplateTransaksi>): JSONArray =
+    JSONArray().apply {
+        list.forEach { t ->
+            put(
+                JSONObject()
+                    .put("id", t.id)
+                    .put("nama", t.nama)
+                    .put("judul", t.judul)
+                    .put("jumlah", t.jumlah)
+                    .put("kategori", t.kategori)
+                    .put("targetId", t.targetId ?: JSONObject.NULL)
+                    .put("dompetId", t.dompetId)
+                    .put("catatan", t.catatan)
+                    .put("emoji", t.emoji)
+            )
+        }
+    }
+
+private fun parseTemplateJson(arr: JSONArray): List<TemplateTransaksi> =
+    buildList {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val nama = o.optString("nama").trim()
+            val jumlah = o.optLong("jumlah", -1L)
+            if (nama.isBlank() || jumlah <= 0L) continue
+            add(
+                TemplateTransaksi(
+                    id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
+                    nama = nama,
+                    judul = if (o.optString("judul") == "Ambil") "Ambil" else "Tambah",
+                    jumlah = jumlah,
+                    kategori = o.optString("kategori", "Umum").ifBlank { "Umum" },
+                    targetId = if (o.isNull("targetId")) null else o.optString("targetId").ifBlank { null },
+                    dompetId = o.optString("dompetId", "tunai").ifBlank { "tunai" },
+                    catatan = o.optString("catatan", ""),
+                    emoji = o.optString("emoji", "⚡").ifBlank { "⚡" }
+                )
+            )
+        }
+    }
+
+private fun alokasiKeJsonArray(list: List<AturanAlokasi>): JSONArray =
+    JSONArray().apply {
+        list.forEach { a ->
+            val items = JSONArray().apply {
+                a.pembagian.forEach { itItem ->
+                    put(JSONObject().put("targetId", itItem.targetId).put("persen", itItem.persen))
+                }
+            }
+            put(
+                JSONObject()
+                    .put("id", a.id)
+                    .put("nama", a.nama)
+                    .put("kategoriPemicu", a.kategoriPemicu)
+                    .put("pembagian", items)
+                    .put("aktif", a.aktif)
+            )
+        }
+    }
+
+private fun parseAlokasiJson(arr: JSONArray): List<AturanAlokasi> =
+    buildList {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val nama = o.optString("nama").trim()
+            if (nama.isBlank()) continue
+            val pembArr = o.optJSONArray("pembagian") ?: JSONArray()
+            val pembagian = buildList {
+                for (j in 0 until pembArr.length()) {
+                    val po = pembArr.optJSONObject(j) ?: continue
+                    val tid = po.optString("targetId").trim()
+                    if (tid.isNotBlank()) {
+                        val p = po.optInt("persen", 0).coerceIn(1, 100)
+                        add(AturanAlokasiItem(targetId = tid, persen = p))
+                    }
+                }
+            }
+            if (pembagian.isNotEmpty()) {
+                add(
+                    AturanAlokasi(
+                        id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
+                        nama = nama,
+                        kategoriPemicu = o.optString("kategoriPemicu", "Gaji").ifBlank { "Gaji" },
+                        pembagian = pembagian,
+                        aktif = o.optBoolean("aktif", true)
+                    )
+                )
+            }
+        }
+    }
+
+private fun tantanganKeJsonArray(list: List<TantanganNabung>): JSONArray =
+    JSONArray().apply {
+        list.forEach { c ->
+            val selesaiArr = JSONArray().apply { c.itemSelesai.sorted().forEach { put(it) } }
+            put(
+                JSONObject()
+                    .put("id", c.id)
+                    .put("nama", c.nama)
+                    .put("jenis", c.jenis)
+                    .put("nominalPerItem", c.nominalPerItem)
+                    .put("totalItem", c.totalItem)
+                    .put("itemSelesai", selesaiArr)
+                    .put("dibuat", c.dibuat)
+                    .put("targetId", c.targetId ?: JSONObject.NULL)
+            )
+        }
+    }
+
+private fun parseTantanganJson(arr: JSONArray): List<TantanganNabung> =
+    buildList {
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val nama = o.optString("nama").trim()
+            val nominal = o.optLong("nominalPerItem", -1L)
+            val totalItem = o.optInt("totalItem", 0)
+            if (nama.isBlank() || nominal <= 0L || totalItem <= 0) continue
+            val selesaiArr = o.optJSONArray("itemSelesai") ?: JSONArray()
+            val selesaiSet = buildSet {
+                for (j in 0 until selesaiArr.length()) {
+                    val idx = selesaiArr.optInt(j, -1)
+                    if (idx in 1..totalItem) add(idx)
+                }
+            }
+            add(
+                TantanganNabung(
+                    id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
+                    nama = nama,
+                    jenis = o.optString("jenis", "30_HARI").ifBlank { "30_HARI" },
+                    nominalPerItem = nominal,
+                    totalItem = totalItem.coerceIn(1, 365),
+                    itemSelesai = selesaiSet,
+                    dibuat = o.optLong("dibuat", System.currentTimeMillis()),
+                    targetId = if (o.isNull("targetId")) null else o.optString("targetId").ifBlank { null }
+                )
+            )
+        }
+    }
+
 private fun berulangKeJsonArray(list: List<TransaksiBerulang>): JSONArray =
     JSONArray().apply {
         list.forEach { b ->
@@ -537,6 +868,7 @@ private fun berulangKeJsonArray(list: List<TransaksiBerulang>): JSONArray =
                     .put("hariEksekusi", b.hariEksekusi)
                     .put("terakhirJalan", b.terakhirJalan)
                     .put("aktif", b.aktif)
+                    .put("dompetId", b.dompetId)
             )
         }
     }
@@ -558,11 +890,70 @@ private fun parseBerulangJson(arr: JSONArray): List<TransaksiBerulang> =
                     frekuensi = o.optString("frekuensi", "Bulanan").ifBlank { "Bulanan" },
                     hariEksekusi = o.optInt("hariEksekusi", 1).coerceIn(1, 28),
                     terakhirJalan = o.optLong("terakhirJalan", 0L),
-                    aktif = o.optBoolean("aktif", true)
+                    aktif = o.optBoolean("aktif", true),
+                    dompetId = o.optString("dompetId", "tunai").ifBlank { "tunai" }
                 )
             )
         }
     }
+
+private fun pengaturanKeJson(p: PengaturanApp): JSONObject =
+    JSONObject()
+        .put("tema", p.tema)
+        .put("sembunyikanSaldo", p.sembunyikanSaldo)
+        .put("hapticAktif", p.hapticAktif)
+        .put("pengingatAktif", p.pengingatAktif)
+        .put("pengingatJam", p.pengingatJam)
+        .put("pengingatMenit", p.pengingatMenit)
+        .put("pengingatNominal", p.pengingatNominal)
+        .put("pengingatHari", JSONArray(p.pengingatHari.sorted()))
+        .put("pengingatHanyaJikaBelumNabung", p.pengingatHanyaJikaBelumNabung)
+        .put("namaPanggilan", p.namaPanggilan)
+        .put("budgetBulanan", p.budgetBulanan)
+        .put("intensitasKaca", p.intensitasKaca.toDouble())
+        .put("skalaTeks", p.skalaTeks.toDouble())
+        .put("kategoriKustomMasuk", kategoriKeJsonArray(p.kategoriKustomMasuk))
+        .put("kategoriKustomKeluar", kategoriKeJsonArray(p.kategoriKustomKeluar))
+        .put("transaksiBerulang", berulangKeJsonArray(p.transaksiBerulang))
+        .put("dompetKustom", dompetKeJsonArray(p.dompetKustom))
+        .put("templateTransaksi", templateKeJsonArray(p.templateTransaksi))
+        .put("aturanAlokasi", alokasiKeJsonArray(p.aturanAlokasi))
+        .put("tantanganList", tantanganKeJsonArray(p.tantanganList))
+
+private fun parsePengaturanJson(o: JSONObject, dasar: PengaturanApp = PengaturanApp()): PengaturanApp {
+    val hariArr = o.optJSONArray("pengingatHari")
+    val hariSet = if (hariArr != null && hariArr.length() > 0) {
+        buildSet {
+            for (i in 0 until hariArr.length()) {
+                val h = hariArr.optInt(i, -1)
+                if (h in 1..7) add(h)
+            }
+        }.ifEmpty { dasar.pengingatHari }
+    } else dasar.pengingatHari
+
+    return dasar.copy(
+        tema = o.optString("tema", dasar.tema).ifBlank { dasar.tema },
+        sembunyikanSaldo = o.optBoolean("sembunyikanSaldo", dasar.sembunyikanSaldo),
+        hapticAktif = o.optBoolean("hapticAktif", dasar.hapticAktif),
+        pengingatAktif = o.optBoolean("pengingatAktif", dasar.pengingatAktif),
+        pengingatJam = o.optInt("pengingatJam", dasar.pengingatJam).coerceIn(0, 23),
+        pengingatMenit = o.optInt("pengingatMenit", dasar.pengingatMenit).coerceIn(0, 59),
+        pengingatNominal = o.optLong("pengingatNominal", dasar.pengingatNominal).coerceAtLeast(1_000L),
+        pengingatHari = hariSet,
+        pengingatHanyaJikaBelumNabung = o.optBoolean("pengingatHanyaJikaBelumNabung", dasar.pengingatHanyaJikaBelumNabung),
+        namaPanggilan = o.optString("namaPanggilan", dasar.namaPanggilan),
+        budgetBulanan = o.optLong("budgetBulanan", dasar.budgetBulanan).coerceAtLeast(0L),
+        intensitasKaca = o.optDouble("intensitasKaca", dasar.intensitasKaca.toDouble()).toFloat().coerceIn(0.10f, 0.42f),
+        skalaTeks = o.optDouble("skalaTeks", dasar.skalaTeks.toDouble()).toFloat().coerceIn(0.9f, 1.15f),
+        kategoriKustomMasuk = o.optJSONArray("kategoriKustomMasuk")?.let { parseKategoriJson(it) } ?: dasar.kategoriKustomMasuk,
+        kategoriKustomKeluar = o.optJSONArray("kategoriKustomKeluar")?.let { parseKategoriJson(it) } ?: dasar.kategoriKustomKeluar,
+        transaksiBerulang = o.optJSONArray("transaksiBerulang")?.let { parseBerulangJson(it) } ?: dasar.transaksiBerulang,
+        dompetKustom = o.optJSONArray("dompetKustom")?.let { parseDompetJson(it) } ?: dasar.dompetKustom,
+        templateTransaksi = o.optJSONArray("templateTransaksi")?.let { parseTemplateJson(it) } ?: dasar.templateTransaksi,
+        aturanAlokasi = o.optJSONArray("aturanAlokasi")?.let { parseAlokasiJson(it) } ?: dasar.aturanAlokasi,
+        tantanganList = o.optJSONArray("tantanganList")?.let { parseTantanganJson(it) } ?: dasar.tantanganList
+    )
+}
 
 fun muatData(prefs: SharedPreferences): Pair<List<Transaksi>, List<TargetTabungan>> {
     val riwayatJson = prefs.getString(KEY_RIWAYAT_JSON, null)
@@ -620,7 +1011,7 @@ fun hapusSemuaData(prefs: SharedPreferences) {
         .apply()
 }
 
-private fun riwayatKeJsonArray(riwayat: List<Transaksi>): JSONArray =
+internal fun riwayatKeJsonArray(riwayat: List<Transaksi>): JSONArray =
     JSONArray().apply {
         riwayat.forEach { t ->
             put(
@@ -634,11 +1025,12 @@ private fun riwayatKeJsonArray(riwayat: List<Transaksi>): JSONArray =
                     .put("targetId", t.targetId ?: JSONObject.NULL)
                     .put("isTransfer", t.isTransfer)
                     .put("lampiranPath", t.lampiranPath ?: JSONObject.NULL)
+                    .put("dompetId", t.dompetId)
             )
         }
     }
 
-private fun parseRiwayatJson(arr: JSONArray): List<Transaksi> =
+internal fun parseRiwayatJson(arr: JSONArray): List<Transaksi> =
     buildList {
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
@@ -657,13 +1049,14 @@ private fun parseRiwayatJson(arr: JSONArray): List<Transaksi> =
                     kategori = obj.optString("kategori", "Umum").ifBlank { "Umum" },
                     targetId = targetIdRaw,
                     isTransfer = obj.optBoolean("isTransfer", false),
-                    lampiranPath = lampiranRaw
+                    lampiranPath = lampiranRaw,
+                    dompetId = obj.optString("dompetId", "tunai").ifBlank { "tunai" }
                 )
             )
         }
     }
 
-private fun targetsKeJsonArray(targets: List<TargetTabungan>): JSONArray =
+internal fun targetsKeJsonArray(targets: List<TargetTabungan>): JSONArray =
     JSONArray().apply {
         targets.forEach { t ->
             put(
@@ -678,7 +1071,7 @@ private fun targetsKeJsonArray(targets: List<TargetTabungan>): JSONArray =
         }
     }
 
-private fun parseTargetsJson(arr: JSONArray): List<TargetTabungan> =
+internal fun parseTargetsJson(arr: JSONArray): List<TargetTabungan> =
     buildList {
         for (i in 0 until arr.length()) {
             val obj = arr.optJSONObject(i) ?: continue
@@ -699,22 +1092,66 @@ private fun parseTargetsJson(arr: JSONArray): List<TargetTabungan> =
         }
     }
 
-fun eksporJson(riwayat: List<Transaksi>, targets: List<TargetTabungan>): String {
+data class DataBackupLengkap(
+    val riwayat: List<Transaksi>,
+    val targets: List<TargetTabungan>,
+    val pengaturan: PengaturanApp? = null
+)
+
+fun eksporJson(
+    riwayat: List<Transaksi>,
+    targets: List<TargetTabungan>,
+    pengaturan: PengaturanApp? = null
+): String {
     val root = JSONObject()
         .put("aplikasi", "TabungKu")
-        .put("versi", 4)
+        .put("versi", 5)
         .put("dieksportPada", System.currentTimeMillis())
         .put("targets", targetsKeJsonArray(targets))
         .put("riwayat", riwayatKeJsonArray(riwayat))
+    if (pengaturan != null) {
+        root.put("pengaturan", pengaturanKeJson(pengaturan))
+    }
     return root.toString(2)
 }
 
 fun imporJson(teks: String): Pair<List<Transaksi>, List<TargetTabungan>> {
+    val hasil = imporJsonLengkap(teks)
+    return hasil.riwayat to hasil.targets
+}
+
+fun imporJsonLengkap(
+    teks: String,
+    pengaturanSaatIni: PengaturanApp = PengaturanApp()
+): DataBackupLengkap {
     val root = JSONObject(teks)
     val riwayatArr = root.optJSONArray("riwayat")
         ?: throw IllegalArgumentException("Format file tidak valid: daftar riwayat tidak ditemukan.")
     val targetsArr = root.optJSONArray("targets") ?: JSONArray()
-    return parseRiwayatJson(riwayatArr) to parseTargetsJson(targetsArr)
+    val pengaturanObj = root.optJSONObject("pengaturan")
+    val pengaturanHasil = pengaturanObj?.let { parsePengaturanJson(it, pengaturanSaatIni) }
+    return DataBackupLengkap(
+        riwayat = parseRiwayatJson(riwayatArr),
+        targets = parseTargetsJson(targetsArr),
+        pengaturan = pengaturanHasil
+    )
+}
+
+// Gabungkan data backup dengan data lokal tanpa duplikasi ID
+fun gabungData(
+    riwayatLama: List<Transaksi>,
+    targetsLama: List<TargetTabungan>,
+    riwayatBaru: List<Transaksi>,
+    targetsBaru: List<TargetTabungan>
+): Pair<List<Transaksi>, List<TargetTabungan>> {
+    val targetIds = targetsLama.map { it.id }.toHashSet()
+    val targetsGabung = targetsLama + targetsBaru.filter { it.id !in targetIds }
+
+    val riwayatIds = riwayatLama.map { it.id }.toHashSet()
+    val riwayatGabung = (riwayatBaru.filter { it.id !in riwayatIds } + riwayatLama)
+        .sortedByDescending { it.waktu }
+
+    return riwayatGabung to targetsGabung
 }
 
 private fun escapeCsv(nilai: String): String {
@@ -723,15 +1160,45 @@ private fun escapeCsv(nilai: String): String {
     return if (perluKutip) "\"$aman\"" else aman
 }
 
-fun eksporCsv(riwayat: List<Transaksi>, targets: List<TargetTabungan>): String {
+private fun parseBarisCsv(baris: String): List<String> {
+    val hasil = mutableListOf<String>()
+    val sb = StringBuilder()
+    var dalamKutip = false
+    var i = 0
+    while (i < baris.length) {
+        val c = baris[i]
+        when {
+            c == '"' && dalamKutip && i + 1 < baris.length && baris[i + 1] == '"' -> {
+                sb.append('"')
+                i++
+            }
+            c == '"' -> dalamKutip = !dalamKutip
+            c == ',' && !dalamKutip -> {
+                hasil.add(sb.toString())
+                sb.setLength(0)
+            }
+            else -> sb.append(c)
+        }
+        i++
+    }
+    hasil.add(sb.toString())
+    return hasil
+}
+
+fun eksporCsv(
+    riwayat: List<Transaksi>,
+    targets: List<TargetTabungan>,
+    pengaturan: PengaturanApp? = null
+): String {
     val namaTarget = targets.associate { it.id to it.nama }
     val fmtTanggal = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
     val sb = StringBuilder()
-    sb.appendLine("Tanggal,Jenis,Nominal,Kategori,Target,Transfer,Catatan")
+    sb.appendLine("Tanggal,Jenis,Nominal,Kategori,Target,Dompet,Transfer,Catatan")
     riwayat.forEach { t ->
         val tanggal = if (t.waktu > 0L) fmtTanggal.format(Date(t.waktu)) else ""
         val jenis = if (t.judul == "Tambah") "Nabung" else "Ambil"
         val target = t.targetId?.let { namaTarget[it].orEmpty() }.orEmpty()
+        val dompet = dompetUntuk(t.dompetId, pengaturan).nama
         sb.appendLine(
             listOf(
                 escapeCsv(tanggal),
@@ -739,10 +1206,68 @@ fun eksporCsv(riwayat: List<Transaksi>, targets: List<TargetTabungan>): String {
                 t.jumlah.toString(),
                 escapeCsv(t.kategori),
                 escapeCsv(target),
+                escapeCsv(dompet),
                 if (t.isTransfer) "Ya" else "Tidak",
                 escapeCsv(t.catatan)
             ).joinToString(",")
         )
     }
     return sb.toString()
+}
+
+// Impor transaksi dari CSV (mendukung format lama 7 kolom maupun v4 8 kolom)
+fun imporCsv(
+    teks: String,
+    targets: List<TargetTabungan>,
+    pengaturan: PengaturanApp? = null
+): List<Transaksi> {
+    val lines = teks.lines().map { it.trimEnd('\r') }.filter { it.isNotBlank() }
+    if (lines.size <= 1) return emptyList()
+
+    val header = parseBarisCsv(lines.first()).map { it.trim().lowercase(Locale.US) }
+    val idxDompet = header.indexOf("dompet")
+    val idxTransfer = header.indexOf("transfer")
+    val idxCatatan = header.indexOf("catatan")
+
+    val mapTarget = targets.associateBy { it.nama.lowercase(Locale.getDefault()) }
+    val mapDompet = daftarDompet(pengaturan).associateBy { it.nama.lowercase(Locale.getDefault()) }
+    val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+
+    return lines.drop(1).mapNotNull { baris ->
+        val kolom = parseBarisCsv(baris)
+        if (kolom.size < 3) return@mapNotNull null
+        val tglRaw = kolom.getOrNull(0)?.trim().orEmpty()
+        val waktu = runCatching {
+            if (tglRaw.isBlank()) System.currentTimeMillis()
+            else fmt.parse(tglRaw)?.time ?: System.currentTimeMillis()
+        }.getOrDefault(System.currentTimeMillis())
+
+        val jenisRaw = kolom.getOrNull(1)?.trim().orEmpty().lowercase(Locale.getDefault())
+        val judul = if (jenisRaw == "ambil" || jenisRaw == "keluar") "Ambil" else "Tambah"
+        val jumlah = kolom.getOrNull(2)?.trim()?.filter { it.isDigit() }?.toLongOrNull() ?: return@mapNotNull null
+        if (jumlah <= 0L) return@mapNotNull null
+
+        val kategori = kolom.getOrNull(3)?.trim().orEmpty().ifBlank { "Umum" }
+        val targetNama = kolom.getOrNull(4)?.trim().orEmpty().lowercase(Locale.getDefault())
+        val targetId = mapTarget[targetNama]?.id
+
+        val dompetNama = if (idxDompet >= 0) kolom.getOrNull(idxDompet)?.trim().orEmpty().lowercase(Locale.getDefault()) else ""
+        val dompetId = mapDompet[dompetNama]?.id ?: "tunai"
+
+        val transferRaw = if (idxTransfer >= 0) kolom.getOrNull(idxTransfer)?.trim().orEmpty().lowercase(Locale.getDefault()) else ""
+        val isTransfer = transferRaw == "ya" || transferRaw == "true" || transferRaw == "1"
+
+        val catatan = if (idxCatatan >= 0) kolom.getOrNull(idxCatatan)?.trim().orEmpty() else ""
+
+        Transaksi(
+            judul = judul,
+            jumlah = jumlah,
+            waktu = waktu,
+            catatan = catatan,
+            kategori = kategori,
+            targetId = targetId,
+            isTransfer = isTransfer,
+            dompetId = dompetId
+        )
+    }
 }

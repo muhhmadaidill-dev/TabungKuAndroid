@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="nabung_cepat"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_nabung_short"
+        android:shortcutLongLabel="@string/shortcut_nabung_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="id.tabungku.app"
+            android:targetClass="id.tabungku.app.MainActivity">
+            <extra android:name="buka_nabung" android:value="true" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="ambil_cepat"
+        android:enabled="true"
+        android:icon="@drawable/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_ambil_short"
+        android:shortcutLongLabel="@string/shortcut_ambil_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="id.tabungku.app"
+            android:targetClass="id.tabungku.app.MainActivity">
+            <extra android:name="buka_ambil" android:value="true" />
+        </intent>
+    </shortcut>
+</shortcuts>

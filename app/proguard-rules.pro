@@ -1,0 +1,12 @@
+# ProGuard / R8 rules untuk TabungKu Android
+-keepattributes SourceFile,LineNumberTable
+-keep class id.tabungku.app.Transaksi { *; }
+-keep class id.tabungku.app.TargetTabungan { *; }
+-keep class id.tabungku.app.DompetItem { *; }
+-keep class id.tabungku.app.TemplateTransaksi { *; }
+-keep class id.tabungku.app.AturanAlokasi { *; }
+-keep class id.tabungku.app.AturanAlokasiItem { *; }
+-keep class id.tabungku.app.TantanganNabung { *; }
+-keep class id.tabungku.app.TransaksiBerulang { *; }
+-keep class id.tabungku.app.KategoriItem { *; }
+-keep class id.tabungku.app.PengaturanApp { *; }

@@ -36,7 +36,8 @@ private data class DataInsight(
     val minggu: List<Pair<String, Long>>,
     val tertinggi: Long,
     val teksPerkiraan: String,
-    val perKategori: List<Pair<String, Long>>
+    val perKategoriMasuk: List<Pair<String, Long>>,
+    val perKategoriKeluar: List<Pair<String, Long>>
 )
 
 private fun awalHari(mundur: Int): Long = Calendar.getInstance().apply {
@@ -83,13 +84,19 @@ private fun hitungInsight(riwayat: List<Transaksi>, saldo: Long, target: Long): 
     var masuk = 0L
     var keluar = 0L
     var bersihBulanLalu = 0L
-    val totalKategori = HashMap<String, Long>()
+    val katMasukMap = HashMap<String, Long>()
+    val katKeluarMap = HashMap<String, Long>()
     for (t in riwayat) {
         if (t.isTransfer) continue
         if (t.waktu >= awalBulanIni) {
-            if (t.judul == "Tambah") masuk += t.jumlah else keluar += t.jumlah
             val kat = t.kategori.ifBlank { "Umum" }
-            totalKategori[kat] = (totalKategori[kat] ?: 0L) + t.jumlah
+            if (t.judul == "Tambah") {
+                masuk += t.jumlah
+                katMasukMap[kat] = (katMasukMap[kat] ?: 0L) + t.jumlah
+            } else {
+                keluar += t.jumlah
+                katKeluarMap[kat] = (katKeluarMap[kat] ?: 0L) + t.jumlah
+            }
         } else if (t.waktu in awalBulanLalu until awalBulanIni) {
             bersihBulanLalu += nilai(t)
         }
@@ -112,9 +119,14 @@ private fun hitungInsight(riwayat: List<Transaksi>, saldo: Long, target: Long): 
     val minggu = List(7) { i -> namaHari.format(batasHari[i]) to totalHari[i] }
     val tertinggi = (totalHari.maxOrNull() ?: 0L).coerceAtLeast(1L)
 
-    val perKategori = totalKategori.entries
+    val perKategoriMasuk = katMasukMap.entries
         .sortedByDescending { it.value }
-        .take(3)
+        .take(5)
+        .map { it.key to it.value }
+
+    val perKategoriKeluar = katKeluarMap.entries
+        .sortedByDescending { it.value }
+        .take(5)
         .map { it.key to it.value }
 
     return DataInsight(
@@ -124,7 +136,8 @@ private fun hitungInsight(riwayat: List<Transaksi>, saldo: Long, target: Long): 
         minggu = minggu,
         tertinggi = tertinggi,
         teksPerkiraan = perkiraan(riwayat, saldo, target),
-        perKategori = perKategori
+        perKategoriMasuk = perKategoriMasuk,
+        perKategoriKeluar = perKategoriKeluar
     )
 }
 
@@ -303,19 +316,128 @@ fun Insight(
         Spacer(Modifier.height(14.dp))
         Text(data.teksPerkiraan, color = Color.White, fontSize = 13.sp)
 
-        if (data.perKategori.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
-            Text("Kategori terbesar bulan ini", color = Color(0xB3FFFFFF), fontSize = 13.sp)
-            Spacer(Modifier.height(6.dp))
-            data.perKategori.forEach { (nama, total) ->
-                Row(
-                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("${emojiUntukKategori(nama, pengaturan)} $nama", color = Color.White, fontSize = 13.sp)
-                    Text(format(total), color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        val hasKatMasuk = data.perKategoriMasuk.isNotEmpty()
+        val hasKatKeluar = data.perKategoriKeluar.isNotEmpty()
+        if (hasKatMasuk || hasKatKeluar) {
+            var modeDonut by remember { mutableStateOf(if (hasKatKeluar) "Keluar" else "Masuk") }
+            val daftarAktif = if (modeDonut == "Keluar" && hasKatKeluar) {
+                data.perKategoriKeluar
+            } else if (hasKatMasuk) {
+                data.perKategoriMasuk
+            } else {
+                data.perKategoriKeluar
+            }
+            val totalDonut = daftarAktif.sumOf { it.second }.coerceAtLeast(1L)
+            val palet = remember(accent) {
+                listOf(
+                    accent,
+                    Color(0xFF34D399),
+                    Color(0xFF38BDF8),
+                    Color(0xFFF472B6),
+                    Color(0xFFA78BFA)
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Distribusi Kategori", color = Color(0xB3FFFFFF), fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("Masuk", "Keluar").forEach { opsi ->
+                        val aktif = modeDonut == opsi
+                        Text(
+                            opsi,
+                            color = if (aktif) Color(0xFF042F2E) else Color(0xCCFFFFFF),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (aktif) accent else Color(0x22FFFFFF))
+                                .border(0.7.dp, if (aktif) accent else Color(0x33FFFFFF), CircleShape)
+                                .clickable { modeDonut = opsi }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0x16FFFFFF))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                GrafikDonutKategori(
+                    items = daftarAktif,
+                    palet = palet,
+                    modifier = Modifier.size(92.dp)
+                )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    daftarAktif.forEachIndexed { idx, (nama, total) ->
+                        val persen = ((total * 100L) / totalDonut).toInt()
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(palet[idx % palet.size])
+                                )
+                                Text(
+                                    "${emojiUntukKategori(nama, pengaturan)} $nama",
+                                    color = Color.White,
+                                    fontSize = 12.sp,
+                                    maxLines = 1
+                                )
+                            }
+                            Text(
+                                "$persen%",
+                                color = palet[idx % palet.size],
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GrafikDonutKategori(
+    items: List<Pair<String, Long>>,
+    palet: List<Color>,
+    modifier: Modifier = Modifier
+) {
+    val total = items.sumOf { it.second }.coerceAtLeast(1L).toFloat()
+    Canvas(modifier = modifier) {
+        val strokeWidth = 14.dp.toPx()
+        var startAngle = -90f
+        items.forEachIndexed { idx, (_, nilaiItem) ->
+            val sweep = (nilaiItem.toFloat() / total) * 360f
+            drawArc(
+                color = palet[idx % palet.size],
+                startAngle = startAngle,
+                sweepAngle = (sweep - 2f).coerceAtLeast(1f),
+                useCenter = false,
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Butt)
+            )
+            startAngle += sweep
         }
     }
 }

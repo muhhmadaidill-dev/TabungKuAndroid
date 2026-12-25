@@ -69,6 +69,11 @@ fun LazyListScope.halamanSetelan(
     onBukaBudget: () -> Unit,
     onBukaKategoriKustom: () -> Unit,
     onBukaBerulang: () -> Unit,
+    onBukaDompet: () -> Unit,
+    onBukaTemplate: () -> Unit,
+    onBukaAlokasi: () -> Unit,
+    onBukaTantangan: () -> Unit,
+    onBukaSimulasi: () -> Unit,
     onBukaTransfer: () -> Unit,
     onBukaPencapaian: () -> Unit,
     onTogglePin: (Boolean) -> Unit,
@@ -103,6 +108,41 @@ fun LazyListScope.halamanSetelan(
                 judul = "Pencapaian (Badges)",
                 subjudul = "$jumlahPencapaianTerbuka dari $totalPencapaian terbuka",
                 onClick = onBukaPencapaian
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.AccountBalanceWallet,
+                judul = "Dompet & Sumber Dana",
+                nilai = "${daftarDompet(pengaturan).size} dompet",
+                onClick = onBukaDompet
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.Payments,
+                judul = "Template Transaksi Cepat",
+                nilai = "${pengaturan.templateTransaksi.size} preset",
+                onClick = onBukaTemplate
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.SwapHoriz,
+                judul = "Alokasi Otomatis (Split)",
+                nilai = "${pengaturan.aturanAlokasi.size} aturan",
+                onClick = onBukaAlokasi
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.EmojiEvents,
+                judul = "Tantangan Nabung",
+                nilai = "${pengaturan.tantanganList.size} aktif",
+                onClick = onBukaTantangan
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.Schedule,
+                judul = "Kalkulator Simulasi Target",
+                subjudul = "Hitung saran nabung harian / mingguan / bulanan",
+                onClick = onBukaSimulasi
             )
             GarisHalus()
             BarisKlikSetelan(
@@ -421,7 +461,7 @@ fun LazyListScope.halamanSetelan(
                     Text("By Muhammad Aidil", color = Color(0xB3FFFFFF), fontSize = 12.sp)
                 }
                 Text(
-                    "v3.0",
+                    "v4.0",
                     color = tema.aksen,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,

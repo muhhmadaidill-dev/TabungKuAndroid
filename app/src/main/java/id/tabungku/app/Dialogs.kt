@@ -150,14 +150,16 @@ fun DialogTransaksi(
         kategori: String,
         catatan: String,
         targetId: String?,
-        lampiranPath: String?
+        lampiranPath: String?,
+        dompetId: String
     ) -> String?,
     onSimpanSplit: (
         nominalTotal: Long,
         kategori: String,
         catatan: String,
         alokasi: List<Pair<String, Long>>,
-        lampiranPath: String?
+        lampiranPath: String?,
+        dompetId: String
     ) -> String?,
     onHapus: (() -> Unit)?,
     onTutup: () -> Unit
@@ -190,9 +192,13 @@ fun DialogTransaksi(
     var targetId by remember(transaksiEdit, targetDefaultId) {
         mutableStateOf(transaksiEdit?.targetId ?: targetDefaultId)
     }
+    var dompetId by remember(transaksiEdit) {
+        mutableStateOf(transaksiEdit?.dompetId?.ifBlank { "tunai" } ?: "tunai")
+    }
     var lampiranPath by remember(transaksiEdit) {
         mutableStateOf(transaksiEdit?.lampiranPath)
     }
+    val listDompet = remember(pengaturan.dompetKustom) { daftarDompet(pengaturan) }
     var pesan by remember { mutableStateOf("") }
     var konfirmasiHapus by remember { mutableStateOf(false) }
 
@@ -626,6 +632,72 @@ fun DialogTransaksi(
                 }
             }
 
+            // Pilih Dompet / Sumber Dana
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Dompet / Sumber Dana", fontSize = 12.sp, color = Color(0xB8FFFFFF), fontWeight = FontWeight.Medium)
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listDompet.forEach { d ->
+                        val aktif = dompetId == d.id
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .background(if (aktif) aksen.copy(alpha = 0.28f) else Color(0x18FFFFFF))
+                                .border(
+                                    width = if (aktif) 1.4.dp else 1.dp,
+                                    color = if (aktif) aksen else Color(0x30FFFFFF),
+                                    shape = CircleShape
+                                )
+                                .clickable { dompetId = d.id }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                "${d.emoji} ${d.nama}",
+                                color = if (aktif) Color.White else Color(0xCCFFFFFF),
+                                fontSize = 12.sp,
+                                fontWeight = if (aktif) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Tombol cepat terapkan aturan alokasi otomatis jika cocok dengan kategori
+            if (transaksiEdit == null && modeTab == "Tambah" && targets.size >= 2) {
+                val aturanCocok = pengaturan.aturanAlokasi.firstOrNull {
+                    it.aktif && (it.kategoriPemicu == "Semua" || it.kategoriPemicu.equals(kategori, ignoreCase = true))
+                }
+                if (aturanCocok != null) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(aksen.copy(alpha = 0.16f))
+                            .border(1.dp, aksen.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .clickable {
+                                targets.forEach { t -> persenSplit[t.id] = 0f }
+                                aturanCocok.pembagian.forEach { item ->
+                                    persenSplit[item.targetId] = item.persen.toFloat()
+                                }
+                                modeTab = "Split"
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            "🔀 Pakai aturan \"${aturanCocok.nama}\"",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text("Terapkan", color = aksen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
             // Input catatan bergaya kaca + Lampiran Struk
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Catatan & Bukti Struk (opsional)", fontSize = 12.sp, color = Color(0xB8FFFFFF), fontWeight = FontWeight.Medium)
@@ -777,10 +849,10 @@ fun DialogTransaksi(
                                 }
                             }.filter { it.second > 0L }
                             if (alokasi.isEmpty()) "Alokasi split kosong."
-                            else onSimpanSplit(angka, kategori, catatan.trim(), alokasi, lampiranPath)
+                            else onSimpanSplit(angka, kategori, catatan.trim(), alokasi, lampiranPath, dompetId)
                         }
                     } else {
-                        onSimpan(jenisEfektif, angka, kategori, catatan.trim(), targetId, lampiranPath)
+                        onSimpan(jenisEfektif, angka, kategori, catatan.trim(), targetId, lampiranPath, dompetId)
                     }
                     if (error != null) pesan = error
                 },
@@ -1034,31 +1106,70 @@ fun DialogTarget(
 fun DialogBackup(
     jumlahTransaksi: Int,
     jumlahTarget: Int,
+    autoBackupAktif: Boolean,
+    autoBackupTerakhir: Long,
     onEksporCsv: () -> Unit,
+    onImporCsv: () -> Unit,
     onEksporJson: () -> Unit,
-    onEksporPdf: () -> Unit,
+    onEksporPdf: (tahun: Int?, bulan: Int?) -> Unit,
     onEksporKartuPng: () -> Unit,
     onImporJson: () -> Unit,
+    onAturAutoBackup: () -> Unit,
     onTutup: () -> Unit
 ) {
+    val calSekarang = remember { Calendar.getInstance() }
+    var modePdf by remember { mutableStateOf("BulanIni") } // "BulanIni", "BulanLalu", "Semua"
+
     AlertDialog(
         onDismissRequest = onTutup,
         title = { Text("Laporan, Ekspor & Backup") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text(
                     "Tersimpan $jumlahTransaksi transaksi dan $jumlahTarget target tabungan.",
                     fontSize = 13.sp,
                     color = Color(0xB3FFFFFF)
                 )
+                Text("Periode Laporan PDF:", fontSize = 12.sp, color = Color(0xCCFFFFFF))
+                Row(
+                    Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "BulanIni" to "Bulan Ini",
+                        "BulanLalu" to "Bulan Lalu",
+                        "Semua" to "Semua"
+                    ).forEach { (kode, label) ->
+                        FilterChip(
+                            selected = modePdf == kode,
+                            onClick = { modePdf = kode },
+                            label = { Text(label, fontSize = 11.sp) }
+                        )
+                    }
+                }
                 OutlinedButton(
-                    onClick = onEksporPdf,
+                    onClick = {
+                        when (modePdf) {
+                            "BulanIni" -> onEksporPdf(
+                                calSekarang.get(Calendar.YEAR),
+                                calSekarang.get(Calendar.MONTH)
+                            )
+                            "BulanLalu" -> {
+                                val lalu = Calendar.getInstance().apply { add(Calendar.MONTH, -1) }
+                                onEksporPdf(lalu.get(Calendar.YEAR), lalu.get(Calendar.MONTH))
+                            }
+                            else -> onEksporPdf(null, null)
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Laporan Bulanan (PDF)")
+                    Text("Ekspor Laporan PDF (Multi-Halaman)")
                 }
                 OutlinedButton(
                     onClick = onEksporKartuPng,
@@ -1069,6 +1180,7 @@ fun DialogBackup(
                     Spacer(Modifier.width(8.dp))
                     Text("Kartu Ringkasan Kaca (PNG)")
                 }
+                HorizontalDivider(color = Color(0x26FFFFFF))
                 OutlinedButton(
                     onClick = onEksporCsv,
                     modifier = Modifier.fillMaxWidth(),
@@ -1079,13 +1191,38 @@ fun DialogBackup(
                     Text("Ekspor CSV (Excel / Sheets)")
                 }
                 OutlinedButton(
+                    onClick = onImporCsv,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Impor Transaksi dari CSV")
+                }
+                HorizontalDivider(color = Color(0x26FFFFFF))
+                OutlinedButton(
                     onClick = onEksporJson,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Cadangkan JSON (Lengkap)")
+                    Text("Cadangkan JSON (Data + Setelan)")
+                }
+                OutlinedButton(
+                    onClick = onAturAutoBackup,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (autoBackupAktif && autoBackupTerakhir > 0L) {
+                            "Auto-Backup Aktif (${formatTanggalPendek(autoBackupTerakhir)})"
+                        } else {
+                            "Atur Auto-Backup Lokal"
+                        }
+                    )
                 }
                 Button(
                     onClick = onImporJson,
@@ -1094,7 +1231,7 @@ fun DialogBackup(
                 ) {
                     Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Pulihkan dari Backup JSON")
+                    Text("Pulihkan Backup JSON (Gabung / Timpa)")
                 }
             }
         },
