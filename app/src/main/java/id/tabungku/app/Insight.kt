@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -18,6 +19,15 @@ import java.util.Locale
 import kotlin.math.ceil
 
 private const val SEHARI = 86_400_000L
+
+private data class DataInsight(
+    val masuk: Long,
+    val keluar: Long,
+    val minggu: List<Pair<String, Long>>,
+    val tertinggi: Long,
+    val teksPerkiraan: String,
+    val perKategori: List<Pair<String, Long>>
+)
 
 private fun awalHari(mundur: Int): Long = Calendar.getInstance().apply {
     set(Calendar.HOUR_OF_DAY, 0)
@@ -48,6 +58,55 @@ private fun perkiraan(riwayat: List<Transaksi>, saldo: Long, target: Long): Stri
     return "Target tercapai sekitar $tanggal ($sisaHari hari lagi)."
 }
 
+private fun hitungInsight(riwayat: List<Transaksi>, saldo: Long, target: Long): DataInsight {
+    val awalBulan = Calendar.getInstance().apply {
+        timeInMillis = awalHari(0)
+        set(Calendar.DAY_OF_MONTH, 1)
+    }.timeInMillis
+
+    var masuk = 0L
+    var keluar = 0L
+    val totalKategori = HashMap<String, Long>()
+    for (t in riwayat) {
+        if (t.waktu >= awalBulan) {
+            if (t.judul == "Tambah") masuk += t.jumlah else keluar += t.jumlah
+            val kat = t.kategori.ifBlank { "Umum" }
+            totalKategori[kat] = (totalKategori[kat] ?: 0L) + t.jumlah
+        }
+    }
+
+    val batasHari = LongArray(7) { awalHari(6 - it) }
+    val totalHari = LongArray(7)
+    for (t in riwayat) {
+        if (t.judul != "Tambah") continue
+        val w = t.waktu
+        if (w < batasHari[0]) continue
+        for (i in 6 downTo 0) {
+            if (w >= batasHari[i]) {
+                totalHari[i] += t.jumlah
+                break
+            }
+        }
+    }
+    val namaHari = SimpleDateFormat("EEE", Locale("in", "ID"))
+    val minggu = List(7) { i -> namaHari.format(batasHari[i]) to totalHari[i] }
+    val tertinggi = (totalHari.maxOrNull() ?: 0L).coerceAtLeast(1L)
+
+    val perKategori = totalKategori.entries
+        .sortedByDescending { it.value }
+        .take(3)
+        .map { it.key to it.value }
+
+    return DataInsight(
+        masuk = masuk,
+        keluar = keluar,
+        minggu = minggu,
+        tertinggi = tertinggi,
+        teksPerkiraan = perkiraan(riwayat, saldo, target),
+        perKategori = perKategori
+    )
+}
+
 @Composable
 fun Insight(
     riwayat: List<Transaksi>,
@@ -56,29 +115,15 @@ fun Insight(
     format: (Long) -> String,
     modifier: Modifier = Modifier
 ) {
-    val awalBulan = Calendar.getInstance().apply {
-        timeInMillis = awalHari(0)
-        set(Calendar.DAY_OF_MONTH, 1)
-    }.timeInMillis
-    val bulanIni = riwayat.filter { it.waktu >= awalBulan }
-    val masuk = bulanIni.filter { it.judul == "Tambah" }.sumOf { it.jumlah }
-    val keluar = bulanIni.filter { it.judul == "Ambil" }.sumOf { it.jumlah }
-
-    val namaHari = SimpleDateFormat("EEE", Locale("in", "ID"))
-    val minggu = (6 downTo 0).map { mundur ->
-        val mulai = awalHari(mundur)
-        val selesai = if (mundur == 0) Long.MAX_VALUE else awalHari(mundur - 1)
-        namaHari.format(mulai) to riwayat
-            .filter { it.judul == "Tambah" && it.waktu >= mulai && it.waktu < selesai }
-            .sumOf { it.jumlah }
+    val data = remember(riwayat, saldo, target) {
+        hitungInsight(riwayat, saldo, target)
     }
-    val tertinggi = minggu.maxOf { it.second }.coerceAtLeast(1L)
 
     Column(modifier) {
         Text("Insight Keuangan", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
-        Text("Masuk bulan ini: ${format(masuk)}", color = Color(0xFF6EE7B7))
-        Text("Keluar bulan ini: ${format(keluar)}", color = Color(0xFFFCA5A5))
+        Text("Masuk bulan ini: ${format(data.masuk)}", color = Color(0xFF6EE7B7))
+        Text("Keluar bulan ini: ${format(data.keluar)}", color = Color(0xFFFCA5A5))
         Spacer(Modifier.height(14.dp))
         Text("Nabung 7 hari terakhir", color = Color(0xB3FFFFFF), fontSize = 13.sp)
         Row(
@@ -86,9 +131,9 @@ fun Insight(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Bottom
         ) {
-            minggu.forEach { (hari, jumlah) ->
+            data.minggu.forEach { (hari, jumlah) ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    val tinggi = 4f + 70f * (jumlah.toFloat() / tertinggi)
+                    val tinggi = 4f + 70f * (jumlah.toFloat() / data.tertinggi)
                     Box(
                         Modifier.width(22.dp).height(tinggi.dp)
                             .clip(RoundedCornerShape(6.dp))
@@ -99,19 +144,13 @@ fun Insight(
             }
         }
         Spacer(Modifier.height(14.dp))
-        Text(perkiraan(riwayat, saldo, target), color = Color.White)
+        Text(data.teksPerkiraan, color = Color.White)
 
-        val perKategori = bulanIni
-            .groupBy { it.kategori.ifBlank { "Umum" } }
-            .mapValues { (_, list) -> list.sumOf { it.jumlah } }
-            .entries
-            .sortedByDescending { it.value }
-            .take(3)
-        if (perKategori.isNotEmpty()) {
+        if (data.perKategori.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
             Text("Kategori terbesar bulan ini", color = Color(0xB3FFFFFF), fontSize = 13.sp)
             Spacer(Modifier.height(6.dp))
-            perKategori.forEach { (nama, total) ->
+            data.perKategori.forEach { (nama, total) ->
                 Row(
                     Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween

@@ -62,23 +62,41 @@ private val Pudar = Color(0xB3FFFFFF)
 private val HijauMuda = Color(0xFF6EE7B7)
 private val MerahMuda = Color(0xFFFCA5A5)
 
-// Efek kaca: putih transparan + garis tepi tipis
-private fun Modifier.kaca(bentuk: Shape = RoundedCornerShape(24.dp)) = this
-    .clip(bentuk)
-    .background(Brush.linearGradient(listOf(Color(0x38FFFFFF), Color(0x14FFFFFF))))
-    .border(1.dp, Color(0x40FFFFFF), bentuk)
+// Cache brush & bentuk agar tidak dibuat ulang setiap recomposition/frame
+private val LatarBrush = Brush.verticalGradient(Latar)
+private val KacaBrush = Brush.linearGradient(listOf(Color(0x38FFFFFF), Color(0x14FFFFFF)))
+private val KacaBorderColor = Color(0x40FFFFFF)
+private val KacaBentukDefault = RoundedCornerShape(24.dp)
+private val GelembungEmasBrush = Brush.radialGradient(listOf(Color(0x55FBBF24), Color.Transparent))
+private val GelembungHijauBrush = Brush.radialGradient(listOf(Color(0x4434D399), Color.Transparent))
 
-// Kartu mengecil dan memudar saat digeser keluar layar
+// Efek kaca: putih transparan + garis tepi tipis (tanpa alokasi Brush ulang)
+private fun Modifier.kaca(bentuk: Shape = KacaBentukDefault) = this
+    .clip(bentuk)
+    .background(KacaBrush)
+    .border(1.dp, KacaBorderColor, bentuk)
+
+// Kartu mengecil halus saat digeser keluar layar tanpa memicu offscreen alpha layer
 private fun Modifier.efekScroll(daftar: LazyListState, kunci: Any) = graphicsLayer {
-    val layar = daftar.layoutInfo
-    val info = layar.visibleItemsInfo.firstOrNull { it.key == kunci } ?: return@graphicsLayer
-    val tinggi = info.size.coerceAtLeast(1).toFloat()
-    val keluar = (-info.offset / tinggi).coerceIn(0f, 1f)
-    val masuk = ((layar.viewportEndOffset - info.offset) / tinggi).coerceIn(0f, 1f)
-    val skala = (1f - 0.1f * keluar) * (0.9f + 0.1f * masuk)
+    val items = daftar.layoutInfo.visibleItemsInfo
+    var offset = 0
+    var ukuran = 0
+    var ketemu = false
+    for (i in items.indices) {
+        val info = items[i]
+        if (info.key == kunci) {
+            offset = info.offset
+            ukuran = info.size
+            ketemu = true
+            break
+        }
+    }
+    if (!ketemu || ukuran <= 0) return@graphicsLayer
+    val tinggi = ukuran.toFloat()
+    val keluar = (-offset / tinggi).coerceIn(0f, 1f)
+    val skala = 1f - 0.06f * keluar
     scaleX = skala
     scaleY = skala
-    alpha = (1f - keluar) * (0.4f + 0.6f * masuk)
 }
 
 class MainActivity : ComponentActivity() {
@@ -98,6 +116,15 @@ class MainActivity : ComponentActivity() {
             val saldo = remember(riwayat) { hitungSaldo(riwayat) }
             val totalTarget = remember(targets) { targets.sumOf { it.nominal } }
             val namaTarget = remember(targets) { targets.associate { it.id to it.nama } }
+            val terkumpulPerTarget = remember(riwayat) {
+                val map = HashMap<String, Long>()
+                for (t in riwayat) {
+                    val tid = t.targetId ?: continue
+                    val delta = if (t.judul == "Tambah") t.jumlah else -t.jumlah
+                    map[tid] = (map[tid] ?: 0L) + delta
+                }
+                map.mapValues { it.value.coerceAtLeast(0L) }
+            }
 
             var halaman by remember { mutableStateOf("Beranda") }
 
@@ -236,14 +263,17 @@ class MainActivity : ComponentActivity() {
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(Brush.verticalGradient(Latar))
+                        .background(LatarBrush)
                 ) {
-                    // Gelembung cahaya yang bergerak pelan
+                    // Gelembung cahaya yang bergerak pelan dengan Brush ter-cache
                     val gerak = rememberInfiniteTransition(label = "gerak")
                     val geserState = gerak.animateFloat(
                         initialValue = 0f,
-                        targetValue = 60f,
-                        animationSpec = infiniteRepeatable(tween(5000), RepeatMode.Reverse),
+                        targetValue = 48f,
+                        animationSpec = infiniteRepeatable(
+                            tween(7000, easing = FastOutSlowInEasing),
+                            RepeatMode.Reverse
+                        ),
                         label = "geser"
                     )
                     Box(
@@ -252,7 +282,7 @@ class MainActivity : ComponentActivity() {
                                 translationX = -geserState.value * density
                                 translationY = geserState.value * density
                             }
-                            .background(Brush.radialGradient(listOf(Color(0x66FBBF24), Color.Transparent)))
+                            .background(GelembungEmasBrush)
                     )
                     Box(
                         Modifier.offset((-120).dp, 340.dp).size(360.dp)
@@ -260,7 +290,7 @@ class MainActivity : ComponentActivity() {
                                 translationX = geserState.value * density
                                 translationY = -geserState.value * density
                             }
-                            .background(Brush.radialGradient(listOf(Color(0x5534D399), Color.Transparent)))
+                            .background(GelembungHijauBrush)
                     )
 
                     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
@@ -268,8 +298,7 @@ class MainActivity : ComponentActivity() {
                             targetState = halaman,
                             modifier = Modifier.weight(1f),
                             transitionSpec = {
-                                (fadeIn(tween(300)) + scaleIn(tween(300), initialScale = 0.94f)) togetherWith
-                                    fadeOut(tween(150))
+                                fadeIn(tween(160)) togetherWith fadeOut(tween(100))
                             },
                             label = "halaman"
                         ) { layar ->
@@ -356,11 +385,11 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                                 items(targets.take(2), key = { "bt_${it.id}" }) { t ->
-                                                    val terkumpul = terkumpulUntukTarget(riwayat, t.id)
+                                                    val terkumpul = terkumpulPerTarget[t.id] ?: 0L
                                                     KartuTarget(
                                                         target = t,
                                                         terkumpul = terkumpul,
-                                                        modifier = Modifier.animateItem().efekScroll(daftar, "bt_${t.id}"),
+                                                        modifier = Modifier.animateItem(),
                                                         onEdit = { bukaEditTarget(t) },
                                                         onNabung = { bukaTambahTransaksi("Tambah", t.id) }
                                                     )
@@ -402,7 +431,7 @@ class MainActivity : ComponentActivity() {
                                                     KartuTransaksi(
                                                         item = item,
                                                         namaTarget = item.targetId?.let { namaTarget[it] },
-                                                        modifier = Modifier.animateItem().efekScroll(daftar, "br_${item.id}"),
+                                                        modifier = Modifier.animateItem(),
                                                         onClick = { bukaEditTransaksi(item) }
                                                     )
                                                 }
@@ -463,11 +492,11 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             } else {
                                                 items(targets, key = { "tg_${it.id}" }) { t ->
-                                                    val terkumpul = terkumpulUntukTarget(riwayat, t.id)
+                                                    val terkumpul = terkumpulPerTarget[t.id] ?: 0L
                                                     KartuTarget(
                                                         target = t,
                                                         terkumpul = terkumpul,
-                                                        modifier = Modifier.animateItem().efekScroll(daftar, "tg_${t.id}"),
+                                                        modifier = Modifier.animateItem(),
                                                         onEdit = { bukaEditTarget(t) },
                                                         onNabung = { bukaTambahTransaksi("Tambah", t.id) }
                                                     )
@@ -586,7 +615,7 @@ class MainActivity : ComponentActivity() {
                                                     KartuTransaksi(
                                                         item = item,
                                                         namaTarget = item.targetId?.let { namaTarget[it] },
-                                                        modifier = Modifier.animateItem().efekScroll(daftar, "rw_${item.id}"),
+                                                        modifier = Modifier.animateItem(),
                                                         onClick = { bukaEditTransaksi(item) }
                                                     )
                                                 }
