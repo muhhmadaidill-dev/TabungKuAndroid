@@ -265,69 +265,52 @@ class MainActivity : ComponentActivity() {
                         .fillMaxSize()
                         .background(LatarBrush)
                 ) {
-                    // Gelembung cahaya yang bergerak pelan dengan Brush ter-cache
-                    val gerak = rememberInfiniteTransition(label = "gerak")
-                    val geserState = gerak.animateFloat(
-                        initialValue = 0f,
-                        targetValue = 48f,
-                        animationSpec = infiniteRepeatable(
-                            tween(7000, easing = FastOutSlowInEasing),
-                            RepeatMode.Reverse
-                        ),
-                        label = "geser"
-                    )
+                    // Gelembung cahaya statis (tanpa redraw terus-menerus di GPU)
                     Box(
-                        Modifier.offset(160.dp, 40.dp).size(300.dp)
-                            .graphicsLayer {
-                                translationX = -geserState.value * density
-                                translationY = geserState.value * density
-                            }
+                        Modifier.offset(140.dp, 56.dp).size(300.dp)
                             .background(GelembungEmasBrush)
                     )
                     Box(
-                        Modifier.offset((-120).dp, 340.dp).size(360.dp)
-                            .graphicsLayer {
-                                translationX = geserState.value * density
-                                translationY = -geserState.value * density
-                            }
+                        Modifier.offset((-100).dp, 320.dp).size(360.dp)
                             .background(GelembungHijauBrush)
                     )
 
-                    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
-                        AnimatedContent(
-                            targetState = halaman,
-                            modifier = Modifier.weight(1f),
-                            transitionSpec = {
-                                fadeIn(tween(160)) togetherWith fadeOut(tween(100))
-                            },
-                            label = "halaman"
-                        ) { layar ->
-                            val daftar = rememberLazyListState()
-                            val judulKecil by remember {
-                                derivedStateOf { daftar.firstVisibleItemIndex > 0 }
-                            }
-                            Box(Modifier.fillMaxSize()) {
-                                LazyColumn(
-                                    state = daftar,
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                                    contentPadding = PaddingValues(vertical = 16.dp)
-                                ) {
-                                    item(key = "judul") {
-                                        Column(Modifier.efekScroll(daftar, "judul")) {
-                                            Text("Halo 👋", color = Pudar)
-                                            Text("TabungKu", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                                            Text("BY MUHAMMAD AIDIL", color = Emas, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                                        }
-                                    }
+                    val daftarBeranda = rememberLazyListState()
+                    val daftarTarget = rememberLazyListState()
+                    val daftarRiwayat = rememberLazyListState()
 
-                                    when (layar) {
-                                        "Beranda" -> {
-                                            item(key = "saldo") {
-                                                val progres = if (totalTarget > 0) (saldo.toFloat() / totalTarget).coerceIn(0f, 1f) else 0f
-                                                val progresHalus by animateFloatAsState(
-                                                    progres, spring(stiffness = Spring.StiffnessLow), label = "progres"
-                                                )
+                    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
+                        val layar = halaman
+                        val daftar = when (layar) {
+                            "Target" -> daftarTarget
+                            "Riwayat" -> daftarRiwayat
+                            else -> daftarBeranda
+                        }
+                        val judulKecil by remember(daftar) {
+                            derivedStateOf { daftar.firstVisibleItemIndex > 0 }
+                        }
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            LazyColumn(
+                                state = daftar,
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                contentPadding = PaddingValues(vertical = 16.dp)
+                            ) {
+                                item(key = "judul") {
+                                    Column(Modifier.efekScroll(daftar, "judul")) {
+                                        Text("Halo 👋", color = Pudar)
+                                        Text("TabungKu", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                                        Text("BY MUHAMMAD AIDIL", color = Emas, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                                    }
+                                }
+
+                                when (layar) {
+                                    "Beranda" -> {
+                                        item(key = "saldo") {
+                                            val progres = if (totalTarget > 0) (saldo.toFloat() / totalTarget).coerceIn(0f, 1f) else 0f
+                                            val progresHalus by animateFloatAsState(
+                                                progres, spring(stiffness = Spring.StiffnessLow), label = "progres"
+                                            )
                                                 Column(Modifier.efekScroll(daftar, "saldo").fillMaxWidth().kaca().padding(22.dp)) {
                                                     Text("Total Tabungan", color = Pudar)
                                                     AnimatedContent(
@@ -625,7 +608,6 @@ class MainActivity : ComponentActivity() {
                                 }
                                 JudulKaca(judulKecil, rupiah(saldo))
                             }
-                        }
 
                         // Menu bawah melayang
                         Row(
@@ -634,7 +616,7 @@ class MainActivity : ComponentActivity() {
                             listOf("Beranda", "Target", "Riwayat").forEach { nama ->
                                 val aktif = halaman == nama
                                 val warna by animateColorAsState(
-                                    if (aktif) Emas else Color.Transparent, tween(300), label = "menu"
+                                    if (aktif) Emas else Color.Transparent, tween(150), label = "menu"
                                 )
                                 Box(
                                     Modifier
