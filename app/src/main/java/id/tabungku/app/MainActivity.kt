@@ -1,4 +1,3 @@
-
 package id.tabungku.app
 
 import android.os.Bundle
@@ -9,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -20,6 +20,7 @@ data class Transaksi(
     val jumlah: Long
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,6 +75,7 @@ class MainActivity : ComponentActivity() {
                             onClick = {
                                 jenis = "Tambah"
                                 nominal = ""
+                                pesan = ""
                                 dialog = true
                             },
                             modifier = Modifier.fillMaxWidth()
@@ -85,6 +87,7 @@ class MainActivity : ComponentActivity() {
                             onClick = {
                                 jenis = "Ambil"
                                 nominal = ""
+                                pesan = ""
                                 dialog = true
                             },
                             modifier = Modifier.fillMaxWidth()
