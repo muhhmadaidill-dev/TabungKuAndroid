@@ -5,12 +5,26 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -18,10 +32,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -46,6 +64,19 @@ private fun rupiah(angka: Long): String =
     NumberFormat.getCurrencyInstance(Locale("in", "ID"))
         .apply { maximumFractionDigits = 0 }
         .format(angka)
+
+// Kartu mengecil dan memudar saat digeser keluar layar
+private fun Modifier.efekScroll(daftar: LazyListState, kunci: Any) = graphicsLayer {
+    val layar = daftar.layoutInfo
+    val info = layar.visibleItemsInfo.firstOrNull { it.key == kunci } ?: return@graphicsLayer
+    val tinggi = info.size.coerceAtLeast(1).toFloat()
+    val keluar = (-info.offset / tinggi).coerceIn(0f, 1f)
+    val masuk = ((layar.viewportEndOffset - info.offset) / tinggi).coerceIn(0f, 1f)
+    val skala = (1f - 0.1f * keluar) * (0.9f + 0.1f * masuk)
+    scaleX = skala
+    scaleY = skala
+    alpha = (1f - keluar) * (0.4f + 0.6f * masuk)
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -111,29 +142,67 @@ class MainActivity : ComponentActivity() {
                         .fillMaxSize()
                         .background(Brush.verticalGradient(Latar))
                 ) {
-                    // Lingkaran hiasan di belakang kaca
-                    Box(Modifier.offset(180.dp, 60.dp).size(220.dp).clip(CircleShape).background(Color(0x55FBBF24)))
-                    Box(Modifier.offset((-90).dp, 360.dp).size(260.dp).clip(CircleShape).background(Color(0x4434D399)))
+                    // Gelembung cahaya yang bergerak pelan
+                    val gerak = rememberInfiniteTransition(label = "gerak")
+                    val geser by gerak.animateFloat(
+                        initialValue = 0f,
+                        targetValue = 60f,
+                        animationSpec = infiniteRepeatable(tween(5000), RepeatMode.Reverse),
+                        label = "geser"
+                    )
+                    Box(Modifier.offset((180 - geser).dp, (60 + geser).dp).size(220.dp)
+                        .blur(40.dp, BlurredEdgeTreatment.Unbounded).clip(CircleShape).background(Color(0x66FBBF24)))
+                    Box(Modifier.offset((geser - 90).dp, (360 - geser).dp).size(260.dp)
+                        .blur(50.dp, BlurredEdgeTreatment.Unbounded).clip(CircleShape).background(Color(0x5534D399)))
 
                     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
-                        LazyColumn(
+                        AnimatedContent(
+                            targetState = halaman,
                             modifier = Modifier.weight(1f),
+                            transitionSpec = {
+                                (fadeIn(tween(300)) + scaleIn(tween(300), initialScale = 0.94f)) togetherWith
+                                    fadeOut(tween(150))
+                            },
+                            label = "halaman"
+                        ) { layar ->
+                        val daftar = rememberLazyListState()
+                        val judulKecil by remember {
+                            derivedStateOf { daftar.firstVisibleItemIndex > 0 }
+                        }
+                        Box(Modifier.fillMaxSize()) {
+                        LazyColumn(
+                            state = daftar,
+                            modifier = Modifier.fillMaxSize(),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                             contentPadding = PaddingValues(vertical = 16.dp)
                         ) {
-                            item {
-                                Text("Halo 👋", color = Pudar)
-                                Text("TabungKu", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                            item(key = "judul") {
+                                Column(Modifier.efekScroll(daftar, "judul")) {
+                                    Text("Halo 👋", color = Pudar)
+                                    Text("TabungKu", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
 
-                            if (halaman == "Beranda") {
-                                item {
+                            if (layar == "Beranda") {
+                                item(key = "saldo") {
                                     val progres = if (target > 0) (saldo.toFloat() / target).coerceIn(0f, 1f) else 0f
-                                    Column(Modifier.fillMaxWidth().kaca().padding(22.dp)) {
+                                    val progresHalus by animateFloatAsState(
+                                        progres, spring(stiffness = Spring.StiffnessLow), label = "progres"
+                                    )
+                                    Column(Modifier.efekScroll(daftar, "saldo").fillMaxWidth().kaca().padding(22.dp)) {
                                         Text("Total Tabungan", color = Pudar)
-                                        Text(rupiah(saldo), color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                                        AnimatedContent(
+                                            targetState = saldo,
+                                            transitionSpec = {
+                                                (slideInVertically { it } + fadeIn()) togetherWith
+                                                    (slideOutVertically { -it } + fadeOut())
+                                            },
+                                            label = "saldo"
+                                        ) { nilai ->
+                                            Text(rupiah(nilai), color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                                        }
                                         Spacer(Modifier.height(16.dp))
-                                        Bilah(progres)
+                                        Bilah(progresHalus.coerceIn(0f, 1f))
                                         Spacer(Modifier.height(8.dp))
                                         Text(
                                             if (target > 0) "${(progres * 100).toInt()}% dari ${rupiah(target)}"
@@ -142,8 +211,8 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                 }
-                                item {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                item(key = "tombol") {
+                                    Row(Modifier.efekScroll(daftar, "tombol").fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                                         Tombol("＋", "Nabung") { buka("Tambah") }
                                         Tombol("−", "Ambil") { buka("Ambil") }
                                         Tombol("◎", "Target") { buka("Target") }
@@ -157,10 +226,14 @@ class MainActivity : ComponentActivity() {
                             if (riwayat.isEmpty()) {
                                 item { Text("Belum ada transaksi.", color = Pudar) }
                             }
-                            items(if (halaman == "Beranda") riwayat.take(3) else riwayat) { item ->
+                            itemsIndexed(
+                                if (layar == "Beranda") riwayat.take(3) else riwayat,
+                                key = { i, _ -> "t${riwayat.size - i}" }
+                            ) { i, item ->
+                                val kunci = "t${riwayat.size - i}"
                                 val masuk = item.judul == "Tambah"
                                 Row(
-                                    Modifier.fillMaxWidth().kaca().padding(18.dp),
+                                    Modifier.animateItem().efekScroll(daftar, kunci).fillMaxWidth().kaca().padding(18.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
@@ -176,6 +249,9 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
+                        JudulKaca(judulKecil, rupiah(saldo))
+                        }
+                        }
 
                         // Menu bawah melayang
                         Row(
@@ -183,11 +259,14 @@ class MainActivity : ComponentActivity() {
                         ) {
                             listOf("Beranda", "Riwayat").forEach { nama ->
                                 val aktif = halaman == nama
+                                val warna by animateColorAsState(
+                                    if (aktif) Emas else Color.Transparent, tween(300), label = "menu"
+                                )
                                 Box(
                                     Modifier
                                         .weight(1f)
                                         .clip(CircleShape)
-                                        .background(if (aktif) Emas else Color.Transparent)
+                                        .background(warna)
                                         .clickable { halaman = nama }
                                         .padding(vertical = 14.dp),
                                     contentAlignment = Alignment.Center
@@ -233,14 +312,45 @@ private fun Bilah(progres: Float) {
 
 @Composable
 private fun Tombol(ikon: String, nama: String, klik: () -> Unit) {
+    val sentuh = remember { MutableInteractionSource() }
+    val ditekan by sentuh.collectIsPressedAsState()
+    val skala by animateFloatAsState(
+        if (ditekan) 0.85f else 1f,
+        spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "skala"
+    )
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(68.dp).kaca(CircleShape).clickable(onClick = klik),
+            Modifier.size(68.dp).scale(skala).kaca(CircleShape)
+                .clickable(interactionSource = sentuh, indication = null, onClick = klik),
             contentAlignment = Alignment.Center
         ) {
             Text(ikon, color = Emas, fontSize = 28.sp)
         }
         Spacer(Modifier.height(6.dp))
         Text(nama, color = Color.White, fontSize = 13.sp)
+    }
+}
+
+// Bilah judul kaca yang turun saat layar digeser
+@Composable
+private fun JudulKaca(tampil: Boolean, saldo: String) {
+    AnimatedVisibility(
+        visible = tampil,
+        enter = slideInVertically { -it } + fadeIn(),
+        exit = slideOutVertically { -it } + fadeOut()
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp)
+                .clip(CircleShape)
+                .background(Color(0xE6064E3B))
+                .kaca(CircleShape)
+                .padding(horizontal = 20.dp, vertical = 14.dp)
+        ) {
+            Text("TabungKu", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            Text(saldo, color = Emas, fontWeight = FontWeight.Bold)
+        }
     }
 }
