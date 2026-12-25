@@ -23,6 +23,7 @@ private const val SEHARI = 86_400_000L
 private data class DataInsight(
     val masuk: Long,
     val keluar: Long,
+    val bersihBulanLalu: Long,
     val minggu: List<Pair<String, Long>>,
     val tertinggi: Long,
     val teksPerkiraan: String,
@@ -59,19 +60,26 @@ private fun perkiraan(riwayat: List<Transaksi>, saldo: Long, target: Long): Stri
 }
 
 private fun hitungInsight(riwayat: List<Transaksi>, saldo: Long, target: Long): DataInsight {
-    val awalBulan = Calendar.getInstance().apply {
+    val awalBulanIni = Calendar.getInstance().apply {
         timeInMillis = awalHari(0)
         set(Calendar.DAY_OF_MONTH, 1)
+    }.timeInMillis
+    val awalBulanLalu = Calendar.getInstance().apply {
+        timeInMillis = awalBulanIni
+        add(Calendar.MONTH, -1)
     }.timeInMillis
 
     var masuk = 0L
     var keluar = 0L
+    var bersihBulanLalu = 0L
     val totalKategori = HashMap<String, Long>()
     for (t in riwayat) {
-        if (t.waktu >= awalBulan) {
+        if (t.waktu >= awalBulanIni) {
             if (t.judul == "Tambah") masuk += t.jumlah else keluar += t.jumlah
             val kat = t.kategori.ifBlank { "Umum" }
             totalKategori[kat] = (totalKategori[kat] ?: 0L) + t.jumlah
+        } else if (t.waktu in awalBulanLalu until awalBulanIni) {
+            bersihBulanLalu += nilai(t)
         }
     }
 
@@ -100,6 +108,7 @@ private fun hitungInsight(riwayat: List<Transaksi>, saldo: Long, target: Long): 
     return DataInsight(
         masuk = masuk,
         keluar = keluar,
+        bersihBulanLalu = bersihBulanLalu,
         minggu = minggu,
         tertinggi = tertinggi,
         teksPerkiraan = perkiraan(riwayat, saldo, target),
@@ -113,17 +122,41 @@ fun Insight(
     saldo: Long,
     target: Long,
     format: (Long) -> String,
+    accent: Color = Color(0xFFFBBF24),
     modifier: Modifier = Modifier
 ) {
     val data = remember(riwayat, saldo, target) {
         hitungInsight(riwayat, saldo, target)
     }
+    val bersihBulanIni = data.masuk - data.keluar
+    val selisih = bersihBulanIni - data.bersihBulanLalu
 
     Column(modifier) {
         Text("Insight Keuangan", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         Text("Masuk bulan ini: ${format(data.masuk)}", color = Color(0xFF6EE7B7))
         Text("Keluar bulan ini: ${format(data.keluar)}", color = Color(0xFFFCA5A5))
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "Bersih bulan ini: ${format(bersihBulanIni)}",
+            color = Color.White,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            when {
+                data.bersihBulanLalu == 0L -> "Bulan lalu: ${format(0L)}"
+                selisih > 0L -> "📈 Naik ${format(selisih)} dibanding bulan lalu"
+                selisih < 0L -> "📉 Turun ${format(-selisih)} dibanding bulan lalu"
+                else -> "Stabil dibanding bulan lalu"
+            },
+            color = when {
+                selisih > 0L -> Color(0xFF6EE7B7)
+                selisih < 0L -> Color(0xFFFCA5A5)
+                else -> Color(0xB3FFFFFF)
+            },
+            fontSize = 12.sp
+        )
         Spacer(Modifier.height(14.dp))
         Text("Nabung 7 hari terakhir", color = Color(0xB3FFFFFF), fontSize = 13.sp)
         Row(
@@ -137,7 +170,7 @@ fun Insight(
                     Box(
                         Modifier.width(22.dp).height(tinggi.dp)
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (jumlah > 0) Color(0xFFFBBF24) else Color(0x33FFFFFF))
+                            .background(if (jumlah > 0) accent else Color(0x33FFFFFF))
                     )
                     Text(hari, color = Color(0xB3FFFFFF), fontSize = 11.sp)
                 }
@@ -155,8 +188,8 @@ fun Insight(
                     Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(nama, color = Color.White, fontSize = 13.sp)
-                    Text(format(total), color = Color(0xFFFBBF24), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("${emojiUntukKategori(nama)} $nama", color = Color.White, fontSize = 13.sp)
+                    Text(format(total), color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
