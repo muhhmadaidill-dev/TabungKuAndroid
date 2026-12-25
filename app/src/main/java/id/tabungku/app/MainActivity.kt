@@ -116,6 +116,7 @@ class MainActivity : ComponentActivity() {
             var kataKunci by remember { mutableStateOf("") }
             var filterJenis by remember { mutableStateOf("Semua") }
             var filterKategori by remember { mutableStateOf("Semua") }
+            var filterTarget by remember { mutableStateOf<String?>(null) } // null = semua target
 
             val snackbar = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
@@ -210,7 +211,7 @@ class MainActivity : ComponentActivity() {
                 listOf("Semua") + (riwayat.map { it.kategori.ifBlank { "Umum" } } + KATEGORI_MASUK + KATEGORI_KELUAR).distinct()
             }
 
-            val riwayatTerfilter = remember(riwayat, kataKunci, filterJenis, filterKategori, namaTarget) {
+            val riwayatTerfilter = remember(riwayat, kataKunci, filterJenis, filterKategori, filterTarget, namaTarget) {
                 val query = kataKunci.trim().lowercase(Locale.getDefault())
                 riwayat.filter { item ->
                     val cocokJenis = when (filterJenis) {
@@ -220,13 +221,14 @@ class MainActivity : ComponentActivity() {
                     }
                     val cocokKategori = filterKategori == "Semua" ||
                         item.kategori.equals(filterKategori, ignoreCase = true)
+                    val cocokTarget = filterTarget == null || item.targetId == filterTarget
                     val targetTeks = item.targetId?.let { namaTarget[it].orEmpty() }.orEmpty()
                     val cocokCari = query.isEmpty() ||
                         item.catatan.lowercase(Locale.getDefault()).contains(query) ||
                         item.kategori.lowercase(Locale.getDefault()).contains(query) ||
                         targetTeks.lowercase(Locale.getDefault()).contains(query) ||
                         item.jumlah.toString().contains(query)
-                    cocokJenis && cocokKategori && cocokCari
+                    cocokJenis && cocokKategori && cocokTarget && cocokCari
                 }
             }
 
@@ -544,6 +546,25 @@ class MainActivity : ComponentActivity() {
                                                             )
                                                         }
                                                     }
+                                                    if (targets.isNotEmpty()) {
+                                                        Row(
+                                                            Modifier.horizontalScroll(rememberScrollState()),
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            FilterChip(
+                                                                selected = filterTarget == null,
+                                                                onClick = { filterTarget = null },
+                                                                label = { Text("Semua Target") }
+                                                            )
+                                                            targets.forEach { t ->
+                                                                FilterChip(
+                                                                    selected = filterTarget == t.id,
+                                                                    onClick = { filterTarget = t.id },
+                                                                    label = { Text(t.nama) }
+                                                                )
+                                                            }
+                                                        }
+                                                    }
                                                     val totalFilter = hitungSaldo(riwayatTerfilter)
                                                     Text(
                                                         "${riwayatTerfilter.size} transaksi • Bersih: ${rupiah(totalFilter)}",
@@ -658,12 +679,23 @@ class MainActivity : ComponentActivity() {
                         },
                         onHapus = transaksiEdit?.let { edit ->
                             {
+                                val riwayatLama = riwayat
                                 val riwayatBaru = riwayat.filterNot { it.id == edit.id }
                                 if (hitungSaldo(riwayatBaru) < 0L) {
                                     beriTahu("Tidak bisa menghapus karena saldo akan menjadi negatif.")
                                 } else {
                                     simpanSemua(riwayatBaru, targets)
-                                    beriTahu("Transaksi dihapus & saldo dihitung ulang.")
+                                    scope.launch {
+                                        snackbar.currentSnackbarData?.dismiss()
+                                        val hasil = snackbar.showSnackbar(
+                                            message = "Transaksi dihapus & saldo dihitung ulang.",
+                                            actionLabel = "Batalkan",
+                                            duration = SnackbarDuration.Long
+                                        )
+                                        if (hasil == SnackbarResult.ActionPerformed) {
+                                            simpanSemua(riwayatLama, targets)
+                                        }
+                                    }
                                 }
                                 tampilDialogTransaksi = false
                             }
@@ -694,6 +726,7 @@ class MainActivity : ComponentActivity() {
                                 val riwayatBaru = riwayat.map {
                                     if (it.targetId == edit.id) it.copy(targetId = null) else it
                                 }
+                                if (filterTarget == edit.id) filterTarget = null
                                 simpanSemua(riwayatBaru, targetsBaru)
                                 tampilDialogTarget = false
                                 beriTahu("Target dihapus.")
