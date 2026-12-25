@@ -20,7 +20,6 @@ data class Transaksi(
     val jumlah: Long
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,19 +39,20 @@ class MainActivity : ComponentActivity() {
             )
 
             MaterialTheme {
-                Scaffold(
-                    topBar = {
-                        TopAppBar(
-                            title = { Text("TabungKu") }
-                        )
-                    }
-                ) { padding ->
+                Scaffold { padding ->
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(padding)
                             .padding(20.dp)
                     ) {
+                        Text(
+                            "TabungKu",
+                            style = MaterialTheme.typography.headlineLarge
+                        )
+
+                        Spacer(Modifier.height(16.dp))
+
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(20.dp)
