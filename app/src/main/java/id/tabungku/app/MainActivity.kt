@@ -180,6 +180,7 @@ class MainActivity : ComponentActivity() {
                                 Column(Modifier.efekScroll(daftar, "judul")) {
                                     Text("Halo 👋", color = Pudar)
                                     Text("TabungKu", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                                    Text("BY MUHAMMAD AIDIL", color = Emas, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
                                 }
                             }
 
