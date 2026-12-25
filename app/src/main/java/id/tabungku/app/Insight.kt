@@ -1,15 +1,24 @@
 package id.tabungku.app
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -38,17 +47,19 @@ private fun awalHari(mundur: Int): Long = Calendar.getInstance().apply {
     add(Calendar.DAY_OF_YEAR, -mundur)
 }.timeInMillis
 
-private fun nilai(t: Transaksi) = if (t.judul == "Tambah") t.jumlah else -t.jumlah
+private fun nilai(t: Transaksi) = when {
+    t.isTransfer -> 0L
+    t.judul == "Tambah" -> t.jumlah
+    else -> -t.jumlah
+}
 
-// Perkiraan kapan target tercapai, dari rata-rata maksimal 30 hari terakhir
 private fun perkiraan(riwayat: List<Transaksi>, saldo: Long, target: Long): String {
     if (target <= 0) return "Atur target untuk melihat perkiraan."
     if (saldo >= target) return "Target tercapai 🎉"
     val sekarang = System.currentTimeMillis()
-    val bertanggal = riwayat.filter { it.waktu > 0 }
+    val bertanggal = riwayat.filter { !it.isTransfer && it.waktu > 0 }
     val pertama = bertanggal.minOfOrNull { it.waktu }
         ?: return "Nabung dulu supaya perkiraan muncul."
-    // Minimal 7 hari agar perkiraan awal tidak terlalu optimistis
     val hari = ((sekarang - pertama) / SEHARI + 1).coerceIn(7L, 30L)
     val bersih = bertanggal.filter { it.waktu >= sekarang - 30 * SEHARI }.sumOf { nilai(it) }
     if (bersih <= 0) return "Belum ada tabungan bersih belakangan ini."
@@ -74,6 +85,7 @@ private fun hitungInsight(riwayat: List<Transaksi>, saldo: Long, target: Long): 
     var bersihBulanLalu = 0L
     val totalKategori = HashMap<String, Long>()
     for (t in riwayat) {
+        if (t.isTransfer) continue
         if (t.waktu >= awalBulanIni) {
             if (t.judul == "Tambah") masuk += t.jumlah else keluar += t.jumlah
             val kat = t.kategori.ifBlank { "Umum" }
@@ -86,7 +98,7 @@ private fun hitungInsight(riwayat: List<Transaksi>, saldo: Long, target: Long): 
     val batasHari = LongArray(7) { awalHari(6 - it) }
     val totalHari = LongArray(7)
     for (t in riwayat) {
-        if (t.judul != "Tambah") continue
+        if (t.isTransfer || t.judul != "Tambah") continue
         val w = t.waktu
         if (w < batasHari[0]) continue
         for (i in 6 downTo 0) {
@@ -116,17 +128,60 @@ private fun hitungInsight(riwayat: List<Transaksi>, saldo: Long, target: Long): 
     )
 }
 
+// Hitung titik saldo harian kumulatif untuk grafik garis
+private fun hitungTitikSaldo(riwayat: List<Transaksi>, jumlahHari: Int): List<Long> {
+    val nonTransfer = riwayat.filter { !it.isTransfer && it.waktu > 0L }.sortedBy { it.waktu }
+    if (nonTransfer.isEmpty()) return List(jumlahHari.coerceAtMost(12)) { 0L }
+
+    val titik = mutableListOf<Long>()
+    val step = when {
+        jumlahHari <= 30 -> 2
+        jumlahHari <= 90 -> 6
+        else -> 30
+    }
+    val sekarang = awalHari(0) + SEHARI - 1L
+    val mulai = awalHari(jumlahHari - 1)
+    var saldoJalan = nonTransfer.filter { it.waktu < mulai }.sumOf { nilai(it) }
+    var idx = nonTransfer.indexOfFirst { it.waktu >= mulai }.let { if (it < 0) nonTransfer.size else it }
+
+    var t = mulai
+    while (t <= sekarang) {
+        val akhir = (t + step * SEHARI).coerceAtMost(sekarang + 1L)
+        while (idx < nonTransfer.size && nonTransfer[idx].waktu < akhir) {
+            saldoJalan += nilai(nonTransfer[idx])
+            idx++
+        }
+        titik.add(saldoJalan.coerceAtLeast(0L))
+        t = akhir
+    }
+    if (titik.size < 2) {
+        val akhirSaldo = nonTransfer.sumOf { nilai(it) }.coerceAtLeast(0L)
+        return listOf(0L, akhirSaldo)
+    }
+    return titik
+}
+
 @Composable
 fun Insight(
     riwayat: List<Transaksi>,
     saldo: Long,
     target: Long,
+    pengaturan: PengaturanApp,
     format: (Long) -> String,
     accent: Color = Color(0xFFFBBF24),
     modifier: Modifier = Modifier
 ) {
+    var rentang by remember { mutableStateOf("1B") }
     val data = remember(riwayat, saldo, target) {
         hitungInsight(riwayat, saldo, target)
+    }
+    val titikGrafik = remember(riwayat, rentang) {
+        val hari = when (rentang) {
+            "3B" -> 90
+            "1T" -> 365
+            else -> 30
+        }
+        hitungTitikSaldo(riwayat, hari)
     }
     val bersihBulanIni = data.masuk - data.keluar
     val selisih = bersihBulanIni - data.bersihBulanLalu
@@ -157,6 +212,75 @@ fun Insight(
             },
             fontSize = 12.sp
         )
+
+        // Anggaran Pengeluaran Bulanan (Budget)
+        if (pengaturan.budgetBulanan > 0L) {
+            val terpakai = data.keluar
+            val rasio = (terpakai.toFloat() / pengaturan.budgetBulanan.coerceAtLeast(1L)).coerceIn(0f, 1f)
+            val warnaBudget = when {
+                rasio >= 1f -> Color(0xFFFCA5A5)
+                rasio >= 0.8f -> Color(0xFFFBBF24)
+                else -> Color(0xFF6EE7B7)
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Budget Keluar Bulan Ini", color = Color(0xCCFFFFFF), fontSize = 12.sp)
+                Text("${(rasio * 100).toInt()}%", color = warnaBudget, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            Spacer(Modifier.height(5.dp))
+            Box(Modifier.fillMaxWidth().height(7.dp).clip(CircleShape).background(Color(0x33FFFFFF))) {
+                Box(Modifier.fillMaxWidth(rasio).fillMaxHeight().background(warnaBudget))
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                when {
+                    terpakai >= pengaturan.budgetBulanan -> "⚠️ Melebihi batas ${format(pengaturan.budgetBulanan)}"
+                    rasio >= 0.8f -> "Mendekati batas ${format(pengaturan.budgetBulanan)}"
+                    else -> "${format(terpakai)} / ${format(pengaturan.budgetBulanan)}"
+                },
+                color = warnaBudget,
+                fontSize = 11.sp
+            )
+        }
+
+        // Grafik Pertumbuhan Saldo (Line / Area Chart)
+        Spacer(Modifier.height(16.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Pertumbuhan Saldo", color = Color(0xB3FFFFFF), fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf("1B", "3B", "1T").forEach { opsi ->
+                    val aktif = rentang == opsi
+                    Text(
+                        opsi,
+                        color = if (aktif) Color(0xFF042F2E) else Color(0xCCFFFFFF),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (aktif) accent else Color(0x22FFFFFF))
+                            .border(0.7.dp, if (aktif) accent else Color(0x33FFFFFF), CircleShape)
+                            .clickable { rentang = opsi }
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        GrafikGarisSaldo(
+            titik = titikGrafik,
+            aksen = accent,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(92.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0x16FFFFFF))
+                .padding(horizontal = 8.dp, vertical = 10.dp)
+        )
+
         Spacer(Modifier.height(14.dp))
         Text("Nabung 7 hari terakhir", color = Color(0xB3FFFFFF), fontSize = 13.sp)
         Row(
@@ -166,7 +290,7 @@ fun Insight(
         ) {
             data.minggu.forEach { (hari, jumlah) ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    val tinggi = 4f + 70f * (jumlah.toFloat() / data.tertinggi)
+                    val tinggi = 4f + 64f * (jumlah.toFloat() / data.tertinggi)
                     Box(
                         Modifier.width(22.dp).height(tinggi.dp)
                             .clip(RoundedCornerShape(6.dp))
@@ -177,7 +301,7 @@ fun Insight(
             }
         }
         Spacer(Modifier.height(14.dp))
-        Text(data.teksPerkiraan, color = Color.White)
+        Text(data.teksPerkiraan, color = Color.White, fontSize = 13.sp)
 
         if (data.perKategori.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
@@ -188,10 +312,64 @@ fun Insight(
                     Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("${emojiUntukKategori(nama)} $nama", color = Color.White, fontSize = 13.sp)
+                    Text("${emojiUntukKategori(nama, pengaturan)} $nama", color = Color.White, fontSize = 13.sp)
                     Text(format(total), color = accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GrafikGarisSaldo(
+    titik: List<Long>,
+    aksen: Color,
+    modifier: Modifier = Modifier
+) {
+    val maxVal = (titik.maxOrNull() ?: 0L).coerceAtLeast(1L)
+    val minVal = (titik.minOrNull() ?: 0L)
+    val range = (maxVal - minVal).coerceAtLeast(1L)
+
+    Canvas(modifier = modifier) {
+        if (titik.size < 2) return@Canvas
+        val w = size.width
+        val h = size.height
+        val stepX = w / (titik.size - 1).coerceAtLeast(1)
+
+        val points = titik.mapIndexed { idx, v ->
+            val x = idx * stepX
+            val y = h - (((v - minVal).toFloat() / range) * (h * 0.85f)) - (h * 0.07f)
+            Offset(x, y)
+        }
+
+        val linePath = Path().apply {
+            moveTo(points.first().x, points.first().y)
+            for (i in 1 until points.size) {
+                val prev = points[i - 1]
+                val curr = points[i]
+                val midX = (prev.x + curr.x) / 2f
+                cubicTo(midX, prev.y, midX, curr.y, curr.x, curr.y)
+            }
+        }
+
+        val fillPath = Path().apply {
+            addPath(linePath)
+            lineTo(points.last().x, h)
+            lineTo(points.first().x, h)
+            close()
+        }
+
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(listOf(aksen.copy(alpha = 0.35f), Color.Transparent))
+        )
+        drawPath(
+            path = linePath,
+            color = aksen,
+            style = Stroke(width = 3.5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        val last = points.last()
+        drawCircle(color = aksen, radius = 6f, center = last)
+        drawCircle(color = Color.White, radius = 3f, center = last)
     }
 }

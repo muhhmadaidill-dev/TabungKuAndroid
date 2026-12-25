@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.*
@@ -68,6 +69,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -83,9 +85,6 @@ import kotlin.math.roundToInt
 private val Pudar = Color(0xB3FFFFFF)
 private val HijauMuda = Color(0xFF6EE7B7)
 private val MerahMuda = Color(0xFFFCA5A5)
-
-// Cache brush & bentuk kaca agar tidak dibuat ulang setiap recomposition/frame
-private val KacaBrush = Brush.linearGradient(listOf(Color(0x38FFFFFF), Color(0x14FFFFFF)))
 private val KacaBorderColor = Color(0x40FFFFFF)
 private val KacaBentukDefault = RoundedCornerShape(24.dp)
 
@@ -103,10 +102,10 @@ private val PillKacaKilauBrush = Brush.horizontalGradient(
 private val WarnaTeksMenuMati = Color(0xB8FFFFFF)
 private val WarnaTeksMenuAktif = Color(0xFFFEF3C7)
 
-// Efek kaca: putih transparan + garis tepi tipis (tanpa alokasi Brush ulang)
-private fun Modifier.kaca(bentuk: Shape = KacaBentukDefault) = this
+// Efek kaca: putih transparan dengan intensitas dinamis + garis tepi tipis
+private fun Modifier.kaca(brush: Brush, bentuk: Shape = KacaBentukDefault) = this
     .clip(bentuk)
-    .background(KacaBrush)
+    .background(brush)
     .border(1.dp, KacaBorderColor, bentuk)
 
 // Kartu mengecil halus saat digeser keluar layar tanpa memicu offscreen alpha layer
@@ -172,12 +171,17 @@ class MainActivity : ComponentActivity() {
         }
 
         val prefs = getSharedPreferences("tabungku", MODE_PRIVATE)
-        val (riwayatAwal, targetsAwal) = muatData(prefs)
-        val pengaturanAwal = muatPengaturan(prefs)
+        val (riwayatDimuat, targetsAwal) = muatData(prefs)
+        val pengaturanDimuat = muatPengaturan(prefs)
+        val (riwayatAwal, pengaturanAwal) = prosesTransaksiBerulang(riwayatDimuat, pengaturanDimuat)
+        if (riwayatAwal !== riwayatDimuat) {
+            simpanData(prefs, riwayatAwal, targetsAwal)
+            simpanPengaturan(prefs, pengaturanAwal)
+        }
+
         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         val perangkatPunyaKunciLayar = keyguard.isDeviceSecure
 
-        // Pastikan alarm pengingat sinkron saat aplikasi dibuka
         if (pengaturanAwal.pengingatAktif) {
             jadwalkanPengingat(this, pengaturanAwal)
         }
@@ -189,9 +193,18 @@ class MainActivity : ComponentActivity() {
             var terkunci by remember {
                 mutableStateOf(pengaturanAwal.kunciPinAktif && pengaturanAwal.pinHash.isNotBlank())
             }
+            var tampilKonfeti by remember { mutableStateOf(false) }
 
             val tema = remember(pengaturan.tema) { temaUntuk(pengaturan.tema) }
             val aksen = tema.aksen
+            val kacaBrush = remember(pengaturan.intensitasKaca) {
+                Brush.linearGradient(
+                    listOf(
+                        Color.White.copy(alpha = pengaturan.intensitasKaca),
+                        Color.White.copy(alpha = (pengaturan.intensitasKaca * 0.36f).coerceAtLeast(0.05f))
+                    )
+                )
+            }
             val menuDasarBrush = remember(tema.nama) {
                 Brush.verticalGradient(listOf(tema.latar[0].copy(alpha = 0.62f), tema.latar[1].copy(alpha = 0.46f)))
             }
@@ -200,6 +213,14 @@ class MainActivity : ComponentActivity() {
             }
             val pillBorderBrush = remember(tema.nama) {
                 Brush.linearGradient(listOf(Color(0xEBFFFFFF), Color(0x40FFFFFF), aksen.copy(alpha = 0.60f)))
+            }
+
+            val baseDensity = LocalDensity.current
+            val customDensity = remember(baseDensity, pengaturan.skalaTeks) {
+                Density(
+                    density = baseDensity.density,
+                    fontScale = baseDensity.fontScale * pengaturan.skalaTeks
+                )
             }
 
             val haptic = LocalHapticFeedback.current
@@ -214,6 +235,9 @@ class MainActivity : ComponentActivity() {
             val streak = remember(riwayat) { hitungStreak(riwayat) }
             val totalTarget = remember(targets) { targets.sumOf { it.nominal } }
             val mapTarget = remember(targets) { targets.associateBy { it.id } }
+            val daftarPencapaian = remember(riwayat, targets, saldo, streak) {
+                hitungPencapaian(riwayat, targets, saldo, streak)
+            }
             val terkumpulPerTarget = remember(riwayat) {
                 val map = HashMap<String, Long>()
                 for (t in riwayat) {
@@ -234,10 +258,15 @@ class MainActivity : ComponentActivity() {
 
             var tampilDialogTarget by remember { mutableStateOf(false) }
             var targetEdit by remember { mutableStateOf<TargetTabungan?>(null) }
-
+            var tampilDialogTransfer by remember { mutableStateOf(false) }
             var tampilDialogBackup by remember { mutableStateOf(false) }
             var tampilDialogNominalPengingat by remember { mutableStateOf(false) }
-            var modeDialogPin by remember { mutableStateOf<String?>(null) } // "buat", "ubah", "matikan"
+            var tampilDialogBudget by remember { mutableStateOf(false) }
+            var tampilDialogKategori by remember { mutableStateOf(false) }
+            var tampilDialogBerulang by remember { mutableStateOf(false) }
+            var tampilDialogPencapaian by remember { mutableStateOf(false) }
+            var tampilDialogNama by remember { mutableStateOf(false) }
+            var modeDialogPin by remember { mutableStateOf<String?>(null) }
             var tampilKonfirmasiReset by remember { mutableStateOf(false) }
 
             // State filter & pencarian Riwayat
@@ -257,11 +286,26 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            fun cekKonfetiTarget(riwayatLama: List<Transaksi>, riwayatBaru: List<Transaksi>, targetsDaftar: List<TargetTabungan>) {
+                val adaYangBaruTercapai = targetsDaftar.any { t ->
+                    val sebelum = terkumpulUntukTarget(riwayatLama, t.id)
+                    val sesudah = terkumpulUntukTarget(riwayatBaru, t.id)
+                    sebelum < t.nominal && sesudah >= t.nominal
+                }
+                if (adaYangBaruTercapai) {
+                    getarHalus(kuat = true)
+                    tampilKonfeti = true
+                    beriTahu("Selamat! Target tabungan tercapai 🎉")
+                }
+            }
+
             fun simpanSemua(riwayatBaru: List<Transaksi>, targetsBaru: List<TargetTabungan>) {
+                val lama = riwayat
                 riwayat = riwayatBaru
                 targets = targetsBaru
                 simpanData(prefs, riwayatBaru, targetsBaru)
                 perbaruiSemuaWidget(this@MainActivity)
+                cekKonfetiTarget(lama, riwayatBaru, targetsBaru)
             }
 
             fun ubahPengaturan(baru: PengaturanApp) {
@@ -317,7 +361,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Buka dialog Nabung otomatis jika dipicu dari Widget / Notifikasi
             LaunchedEffect(bukaNabungDariIntent, terkunci) {
                 if (bukaNabungDariIntent && !terkunci) {
                     bukaTambahTransaksi("Tambah")
@@ -325,20 +368,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Izin notifikasi Android 13+
             val izinNotifLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.RequestPermission()
             ) { diizinkan ->
                 if (diizinkan) {
                     ubahPengaturan(pengaturan.copy(pengingatAktif = true))
-                    beriTahu("Pengingat harian diaktifkan (${formatJam(pengaturan.pengingatJam, pengaturan.pengingatMenit)}).")
+                    beriTahu("Pengingat aktif (${formatJam(pengaturan.pengingatJam, pengaturan.pengingatMenit)}).")
                 } else {
                     ubahPengaturan(pengaturan.copy(pengingatAktif = false))
                     beriTahu("Izin notifikasi ditolak.")
                 }
             }
 
-            // Buka kunci dengan kunci layar / sidik jari bawaan Android
             val kunciLayarLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.StartActivityForResult()
             ) { result ->
@@ -358,7 +399,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Storage Access Framework untuk ekspor/cadangkan CSV & JSON
             val eksporCsvLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.CreateDocument("text/csv")
             ) { uri ->
@@ -367,11 +407,8 @@ class MainActivity : ComponentActivity() {
                     contentResolver.openOutputStream(uri)?.use { out ->
                         out.write(eksporCsv(riwayat, targets).toByteArray(Charsets.UTF_8))
                     } ?: error("Gagal membuka file.")
-                }.onSuccess {
-                    beriTahu("Berhasil mengekspor data ke CSV.")
-                }.onFailure {
-                    beriTahu("Gagal mengekspor CSV: ${it.message}")
-                }
+                }.onSuccess { beriTahu("Berhasil mengekspor data ke CSV.") }
+                    .onFailure { beriTahu("Gagal mengekspor CSV: ${it.message}") }
             }
 
             val eksporJsonLauncher = rememberLauncherForActivityResult(
@@ -382,11 +419,32 @@ class MainActivity : ComponentActivity() {
                     contentResolver.openOutputStream(uri)?.use { out ->
                         out.write(eksporJson(riwayat, targets).toByteArray(Charsets.UTF_8))
                     } ?: error("Gagal membuka file.")
-                }.onSuccess {
-                    beriTahu("Backup JSON berhasil disimpan.")
-                }.onFailure {
-                    beriTahu("Gagal menyimpan backup: ${it.message}")
-                }
+                }.onSuccess { beriTahu("Backup JSON berhasil disimpan.") }
+                    .onFailure { beriTahu("Gagal menyimpan backup: ${it.message}") }
+            }
+
+            val eksporPdfLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("application/pdf")
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                runCatching {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        eksporLaporanPdf(out, riwayat, targets, pengaturan)
+                    } ?: error("Gagal membuka file.")
+                }.onSuccess { beriTahu("Laporan PDF berhasil disimpan.") }
+                    .onFailure { beriTahu("Gagal membuat PDF: ${it.message}") }
+            }
+
+            val eksporPngLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("image/png")
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                runCatching {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        eksporKartuRingkasanPng(out, riwayat, targets, pengaturan, tema)
+                    } ?: error("Gagal membuka file.")
+                }.onSuccess { beriTahu("Kartu ringkasan PNG berhasil disimpan.") }
+                    .onFailure { beriTahu("Gagal membuat gambar: ${it.message}") }
             }
 
             val imporJsonLauncher = rememberLauncherForActivityResult(
@@ -407,8 +465,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val daftarKategoriFilter = remember(riwayat) {
-                listOf("Semua") + (riwayat.map { it.kategori.ifBlank { "Umum" } } + KATEGORI_MASUK + KATEGORI_KELUAR).distinct()
+            val daftarKategoriFilter = remember(riwayat, pengaturan) {
+                listOf("Semua") + (
+                    riwayat.map { it.kategori.ifBlank { "Umum" } } +
+                        kategoriUntuk("Tambah", pengaturan) +
+                        kategoriUntuk("Ambil", pengaturan)
+                    ).distinct()
             }
 
             val riwayatTerfilter = remember(riwayat, kataKunci, filterJenis, filterWaktu, filterKategori, filterTarget, mapTarget) {
@@ -416,8 +478,9 @@ class MainActivity : ComponentActivity() {
                 val batasWaktu = batasWaktuFilter(filterWaktu)
                 riwayat.filter { item ->
                     val cocokJenis = when (filterJenis) {
-                        "Nabung" -> item.judul == "Tambah"
-                        "Ambil" -> item.judul == "Ambil"
+                        "Nabung" -> !item.isTransfer && item.judul == "Tambah"
+                        "Ambil" -> !item.isTransfer && item.judul == "Ambil"
+                        "Transfer" -> item.isTransfer
                         else -> true
                     }
                     val cocokWaktu = batasWaktu == 0L || item.waktu >= batasWaktu
@@ -434,764 +497,969 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            MaterialTheme(colorScheme = darkColorScheme(primary = aksen)) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(tema.latarBrush)
-                ) {
-                    // Gelembung cahaya statis sesuai tema (tanpa redraw terus-menerus di GPU)
+            CompositionLocalProvider(LocalDensity provides customDensity) {
+                MaterialTheme(colorScheme = darkColorScheme(primary = aksen)) {
                     Box(
-                        Modifier.offset(140.dp, 56.dp).size(300.dp)
-                            .background(tema.gelembungAtasBrush)
-                    )
-                    Box(
-                        Modifier.offset((-100).dp, 320.dp).size(360.dp)
-                            .background(tema.gelembungBawahBrush)
-                    )
+                        Modifier
+                            .fillMaxSize()
+                            .background(tema.latarBrush)
+                    ) {
+                        Box(
+                            Modifier.offset(140.dp, 56.dp).size(300.dp)
+                                .background(tema.gelembungAtasBrush)
+                        )
+                        Box(
+                            Modifier.offset((-100).dp, 320.dp).size(360.dp)
+                                .background(tema.gelembungBawahBrush)
+                        )
 
-                    val daftarBeranda = rememberLazyListState()
-                    val daftarTarget = rememberLazyListState()
-                    val daftarRiwayat = rememberLazyListState()
-                    val daftarSetelan = rememberLazyListState()
+                        val daftarBeranda = rememberLazyListState()
+                        val daftarTarget = rememberLazyListState()
+                        val daftarRiwayat = rememberLazyListState()
+                        val daftarSetelan = rememberLazyListState()
 
-                    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
-                        val layar = halaman
-                        val daftar = when (layar) {
-                            "Target" -> daftarTarget
-                            "Riwayat" -> daftarRiwayat
-                            "Setelan" -> daftarSetelan
-                            else -> daftarBeranda
-                        }
-                        val judulKecil by remember(daftar) {
-                            derivedStateOf { daftar.firstVisibleItemIndex > 0 }
-                        }
+                        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
+                            val layar = halaman
+                            val daftar = when (layar) {
+                                "Target" -> daftarTarget
+                                "Riwayat" -> daftarRiwayat
+                                "Setelan" -> daftarSetelan
+                                else -> daftarBeranda
+                            }
+                            val judulKecil by remember(daftar) {
+                                derivedStateOf { daftar.firstVisibleItemIndex > 0 }
+                            }
 
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            LazyColumn(
-                                state = daftar,
-                                modifier = Modifier.fillMaxSize(),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
-                                contentPadding = PaddingValues(vertical = 16.dp)
-                            ) {
-                                item(key = "judul") {
-                                    Column(Modifier.efekScroll(daftar, "judul")) {
-                                        Text("Halo 👋", color = Pudar)
-                                        Text("TabungKu", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                                        Text("BY MUHAMMAD AIDIL", color = aksen, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                LazyColumn(
+                                    state = daftar,
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    contentPadding = PaddingValues(vertical = 16.dp)
+                                ) {
+                                    item(key = "judul") {
+                                        val sapaan = if (pengaturan.namaPanggilan.isNotBlank()) {
+                                            "Halo, ${pengaturan.namaPanggilan} 👋"
+                                        } else {
+                                            "Halo 👋"
+                                        }
+                                        Column(Modifier.efekScroll(daftar, "judul")) {
+                                            Text(sapaan, color = Pudar)
+                                            Text("TabungKu", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                                            Text("BY MUHAMMAD AIDIL", color = aksen, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                                        }
                                     }
-                                }
 
-                                when (layar) {
-                                    "Beranda" -> {
-                                        item(key = "saldo") {
-                                            val progres = if (totalTarget > 0) (saldo.toFloat() / totalTarget).coerceIn(0f, 1f) else 0f
-                                            val progresHalus by animateFloatAsState(
-                                                progres, spring(stiffness = Spring.StiffnessLow), label = "progres"
-                                            )
-                                            Column(Modifier.efekScroll(daftar, "saldo").fillMaxWidth().kaca().padding(22.dp)) {
-                                                Row(
-                                                    Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text("Total Tabungan", color = Pudar)
-                                                    IconButton(
-                                                        onClick = {
-                                                            getarHalus()
-                                                            ubahPengaturan(pengaturan.copy(sembunyikanSaldo = !pengaturan.sembunyikanSaldo))
-                                                        },
-                                                        modifier = Modifier.size(32.dp)
+                                    when (layar) {
+                                        "Beranda" -> {
+                                            item(key = "saldo") {
+                                                val progres = if (totalTarget > 0) (saldo.toFloat() / totalTarget).coerceIn(0f, 1f) else 0f
+                                                val progresHalus by animateFloatAsState(
+                                                    progres, spring(stiffness = Spring.StiffnessLow), label = "progres"
+                                                )
+                                                val badgeTerbuka = daftarPencapaian.count { it.terbuka }
+                                                Column(Modifier.efekScroll(daftar, "saldo").fillMaxWidth().kaca(kacaBrush).padding(22.dp)) {
+                                                    Row(
+                                                        Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
                                                     ) {
-                                                        Icon(
-                                                            imageVector = if (pengaturan.sembunyikanSaldo) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                                            contentDescription = "Sembunyikan/tampilkan saldo",
-                                                            tint = Pudar,
-                                                            modifier = Modifier.size(20.dp)
+                                                        Text("Total Tabungan", color = Pudar)
+                                                        IconButton(
+                                                            onClick = {
+                                                                getarHalus()
+                                                                ubahPengaturan(pengaturan.copy(sembunyikanSaldo = !pengaturan.sembunyikanSaldo))
+                                                            },
+                                                            modifier = Modifier.size(32.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = if (pengaturan.sembunyikanSaldo) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                                contentDescription = "Sembunyikan/tampilkan saldo",
+                                                                tint = Pudar,
+                                                                modifier = Modifier.size(20.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                    AnimatedContent(
+                                                        targetState = tampilNominal(saldo, pengaturan.sembunyikanSaldo),
+                                                        transitionSpec = {
+                                                            (slideInVertically { it } + fadeIn()) togetherWith
+                                                                (slideOutVertically { -it } + fadeOut())
+                                                        },
+                                                        label = "saldo"
+                                                    ) { teks ->
+                                                        Text(teks, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                                                    }
+
+                                                    Spacer(Modifier.height(8.dp))
+                                                    Row(
+                                                        Modifier.horizontalScroll(rememberScrollState()),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        if (streak > 0) {
+                                                            Text(
+                                                                "🔥 $streak hari beruntun",
+                                                                color = aksen,
+                                                                fontSize = 11.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                modifier = Modifier
+                                                                    .clip(CircleShape)
+                                                                    .background(Color(0x26FFFFFF))
+                                                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                                            )
+                                                        }
+                                                        Text(
+                                                            "🏅 $badgeTerbuka/${daftarPencapaian.size} badge",
+                                                            color = Color.White,
+                                                            fontSize = 11.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            modifier = Modifier
+                                                                .clip(CircleShape)
+                                                                .background(Color(0x26FFFFFF))
+                                                                .clickable { tampilDialogPencapaian = true }
+                                                                .padding(horizontal = 10.dp, vertical = 4.dp)
                                                         )
                                                     }
-                                                }
-                                                AnimatedContent(
-                                                    targetState = tampilNominal(saldo, pengaturan.sembunyikanSaldo),
-                                                    transitionSpec = {
-                                                        (slideInVertically { it } + fadeIn()) togetherWith
-                                                            (slideOutVertically { -it } + fadeOut())
-                                                    },
-                                                    label = "saldo"
-                                                ) { teks ->
-                                                    Text(teks, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                                                }
 
-                                                if (streak > 0) {
+                                                    Spacer(Modifier.height(14.dp))
+                                                    Bilah(progresHalus.coerceIn(0f, 1f), aksen)
                                                     Spacer(Modifier.height(8.dp))
                                                     Text(
-                                                        "🔥 $streak hari beruntun nabung",
-                                                        color = aksen,
-                                                        fontSize = 12.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        modifier = Modifier
-                                                            .clip(CircleShape)
-                                                            .background(Color(0x26FFFFFF))
-                                                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                                                    )
-                                                }
-
-                                                Spacer(Modifier.height(14.dp))
-                                                Bilah(progresHalus.coerceIn(0f, 1f), aksen)
-                                                Spacer(Modifier.height(8.dp))
-                                                Text(
-                                                    if (totalTarget > 0) {
-                                                        val label = if (targets.size > 1) "${targets.size} target" else targets.first().nama
-                                                        "${(progres * 100).toInt()}% dari ${tampilNominal(totalTarget, pengaturan.sembunyikanSaldo)} ($label)"
-                                                    } else {
-                                                        "Belum ada target"
-                                                    },
-                                                    color = Pudar,
-                                                    fontSize = 13.sp
-                                                )
-                                            }
-                                        }
-
-                                        item(key = "tombol") {
-                                            Row(
-                                                Modifier.efekScroll(daftar, "tombol").fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceEvenly
-                                            ) {
-                                                Tombol("＋", "Nabung", aksen) {
-                                                    getarHalus()
-                                                    bukaTambahTransaksi("Tambah")
-                                                }
-                                                Tombol("−", "Ambil", aksen) {
-                                                    getarHalus()
-                                                    bukaTambahTransaksi("Ambil")
-                                                }
-                                                Tombol("◎", "Target", aksen) {
-                                                    getarHalus()
-                                                    bukaTambahTarget()
-                                                }
-                                            }
-                                        }
-
-                                        if (targets.isNotEmpty()) {
-                                            item(key = "ringkas_target_judul") {
-                                                Row(
-                                                    Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text("Target Aktif", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                                    Text(
-                                                        "Lihat semua",
-                                                        color = aksen,
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        modifier = Modifier.clickable { halaman = "Target" }
-                                                    )
-                                                }
-                                            }
-                                            items(targets.take(2), key = { "bt_${it.id}" }) { t ->
-                                                val terkumpul = terkumpulPerTarget[t.id] ?: 0L
-                                                KartuTarget(
-                                                    target = t,
-                                                    terkumpul = terkumpul,
-                                                    sembunyikanSaldo = pengaturan.sembunyikanSaldo,
-                                                    aksen = aksen,
-                                                    modifier = Modifier.animateItem(),
-                                                    onEdit = { bukaEditTarget(t) },
-                                                    onNabung = { bukaTambahTransaksi("Tambah", t.id) }
-                                                )
-                                            }
-                                        }
-
-                                        item(key = "insight") {
-                                            Insight(
-                                                riwayat = riwayat,
-                                                saldo = saldo,
-                                                target = totalTarget,
-                                                format = { tampilNominal(it, pengaturan.sembunyikanSaldo) },
-                                                accent = aksen,
-                                                modifier = Modifier.efekScroll(daftar, "insight").fillMaxWidth().kaca().padding(22.dp)
-                                            )
-                                        }
-
-                                        item(key = "judul_riwayat_beranda") {
-                                            Row(
-                                                Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text("Riwayat Terbaru", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                                                if (riwayat.size > 3) {
-                                                    Text(
-                                                        "Semua",
-                                                        color = aksen,
-                                                        fontSize = 13.sp,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        modifier = Modifier.clickable { halaman = "Riwayat" }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        if (riwayat.isEmpty()) {
-                                            item(key = "kosong_beranda") { Text("Belum ada transaksi.", color = Pudar) }
-                                        } else {
-                                            items(riwayat.take(3), key = { "br_${it.id}" }) { item ->
-                                                KartuTransaksi(
-                                                    item = item,
-                                                    target = item.targetId?.let { mapTarget[it] },
-                                                    sembunyikanSaldo = pengaturan.sembunyikanSaldo,
-                                                    aksen = aksen,
-                                                    modifier = Modifier.animateItem(),
-                                                    onClick = { bukaEditTransaksi(item) }
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    "Target" -> {
-                                        item(key = "target_header") {
-                                            Row(
-                                                Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text("Target Tabungan", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                                Button(
-                                                    onClick = { bukaTambahTarget() },
-                                                    colors = ButtonDefaults.buttonColors(containerColor = aksen, contentColor = tema.latar[0]),
-                                                    shape = CircleShape,
-                                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
-                                                ) {
-                                                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                    Spacer(Modifier.width(4.dp))
-                                                    Text("Baru", fontWeight = FontWeight.Bold)
-                                                }
-                                            }
-                                        }
-
-                                        item(key = "target_ringkasan") {
-                                            val progres = if (totalTarget > 0) (saldo.toFloat() / totalTarget).coerceIn(0f, 1f) else 0f
-                                            Column(Modifier.fillMaxWidth().kaca().padding(20.dp)) {
-                                                Text("Total Semua Target", color = Pudar, fontSize = 13.sp)
-                                                Text(tampilNominal(totalTarget, pengaturan.sembunyikanSaldo), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                                                Spacer(Modifier.height(10.dp))
-                                                Bilah(progres, aksen)
-                                                Spacer(Modifier.height(8.dp))
-                                                Text(
-                                                    "Saldo total: ${tampilNominal(saldo, pengaturan.sembunyikanSaldo)} (${(progres * 100).toInt()}%)",
-                                                    color = Pudar,
-                                                    fontSize = 13.sp
-                                                )
-                                            }
-                                        }
-
-                                        if (targets.isEmpty()) {
-                                            item(key = "target_kosong") {
-                                                Column(
-                                                    Modifier.fillMaxWidth().kaca().padding(22.dp),
-                                                    horizontalAlignment = Alignment.CenterHorizontally
-                                                ) {
-                                                    Text("Belum ada target tabungan.", color = Color.White, fontWeight = FontWeight.SemiBold)
-                                                    Spacer(Modifier.height(6.dp))
-                                                    Text(
-                                                        "Tambahkan target seperti 📱 HP Baru, ✈️ Liburan, atau 🛡️ Dana Darurat.",
+                                                        if (totalTarget > 0) {
+                                                            val label = if (targets.size > 1) "${targets.size} target" else targets.first().nama
+                                                            "${(progres * 100).toInt()}% dari ${tampilNominal(totalTarget, pengaturan.sembunyikanSaldo)} ($label)"
+                                                        } else {
+                                                            "Belum ada target"
+                                                        },
                                                         color = Pudar,
                                                         fontSize = 13.sp
                                                     )
                                                 }
                                             }
-                                        } else {
-                                            items(targets, key = { "tg_${it.id}" }) { t ->
-                                                val terkumpul = terkumpulPerTarget[t.id] ?: 0L
-                                                KartuTarget(
-                                                    target = t,
-                                                    terkumpul = terkumpul,
-                                                    sembunyikanSaldo = pengaturan.sembunyikanSaldo,
-                                                    aksen = aksen,
-                                                    modifier = Modifier.animateItem(),
-                                                    onEdit = { bukaEditTarget(t) },
-                                                    onNabung = { bukaTambahTransaksi("Tambah", t.id) }
+
+                                            item(key = "tombol") {
+                                                Row(
+                                                    Modifier.efekScroll(daftar, "tombol").fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                                ) {
+                                                    Tombol("＋", "Nabung", aksen, kacaBrush) {
+                                                        getarHalus()
+                                                        bukaTambahTransaksi("Tambah")
+                                                    }
+                                                    Tombol("−", "Ambil", aksen, kacaBrush) {
+                                                        getarHalus()
+                                                        bukaTambahTransaksi("Ambil")
+                                                    }
+                                                    Tombol("◎", "Target", aksen, kacaBrush) {
+                                                        getarHalus()
+                                                        bukaTambahTarget()
+                                                    }
+                                                }
+                                            }
+
+                                            if (targets.isNotEmpty()) {
+                                                item(key = "ringkas_target_judul") {
+                                                    Row(
+                                                        Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text("Target Aktif", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                                        Text(
+                                                            "Lihat semua",
+                                                            color = aksen,
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            modifier = Modifier.clickable { halaman = "Target" }
+                                                        )
+                                                    }
+                                                }
+                                                items(targets.take(2), key = { "bt_${it.id}" }) { t ->
+                                                    val terkumpul = terkumpulPerTarget[t.id] ?: 0L
+                                                    KartuTarget(
+                                                        target = t,
+                                                        terkumpul = terkumpul,
+                                                        sembunyikanSaldo = pengaturan.sembunyikanSaldo,
+                                                        aksen = aksen,
+                                                        kacaBrush = kacaBrush,
+                                                        modifier = Modifier.animateItem(),
+                                                        onEdit = { bukaEditTarget(t) },
+                                                        onNabung = { bukaTambahTransaksi("Tambah", t.id) }
+                                                    )
+                                                }
+                                            }
+
+                                            item(key = "insight") {
+                                                Insight(
+                                                    riwayat = riwayat,
+                                                    saldo = saldo,
+                                                    target = totalTarget,
+                                                    pengaturan = pengaturan,
+                                                    format = { tampilNominal(it, pengaturan.sembunyikanSaldo) },
+                                                    accent = aksen,
+                                                    modifier = Modifier.efekScroll(daftar, "insight").fillMaxWidth().kaca(kacaBrush).padding(22.dp)
                                                 )
                                             }
-                                        }
-                                    }
 
-                                    "Riwayat" -> {
-                                        item(key = "riwayat_header") {
-                                            Row(
-                                                Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text("Riwayat Transaksi", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                                                FilledTonalIconButton(
-                                                    onClick = { tampilDialogBackup = true },
-                                                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                                        containerColor = Color(0x33FFFFFF),
-                                                        contentColor = aksen
-                                                    )
+                                            item(key = "judul_riwayat_beranda") {
+                                                Row(
+                                                    Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    Icon(Icons.Rounded.Download, contentDescription = "Ekspor & Backup")
+                                                    Text("Riwayat Terbaru", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                                    if (riwayat.size > 3) {
+                                                        Text(
+                                                            "Semua",
+                                                            color = aksen,
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            modifier = Modifier.clickable { halaman = "Riwayat" }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (riwayat.isEmpty()) {
+                                                item(key = "kosong_beranda") { Text("Belum ada transaksi.", color = Pudar) }
+                                            } else {
+                                                items(riwayat.take(3), key = { "br_${it.id}" }) { item ->
+                                                    KartuTransaksi(
+                                                        item = item,
+                                                        target = item.targetId?.let { mapTarget[it] },
+                                                        pengaturan = pengaturan,
+                                                        aksen = aksen,
+                                                        kacaBrush = kacaBrush,
+                                                        modifier = Modifier.animateItem(),
+                                                        onClick = { bukaEditTransaksi(item) }
+                                                    )
                                                 }
                                             }
                                         }
 
-                                        item(key = "riwayat_cari") {
-                                            OutlinedTextField(
-                                                value = kataKunci,
-                                                onValueChange = { kataKunci = it },
-                                                placeholder = { Text("Cari catatan, kategori, target...", color = Pudar) },
-                                                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Pudar) },
-                                                trailingIcon = {
-                                                    if (kataKunci.isNotEmpty()) {
-                                                        IconButton(onClick = { kataKunci = "" }) {
-                                                            Icon(Icons.Rounded.Close, contentDescription = "Bersihkan", tint = Pudar)
+                                        "Target" -> {
+                                            item(key = "target_header") {
+                                                Row(
+                                                    Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text("Target Tabungan", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                        if (targets.size >= 2) {
+                                                            FilledTonalIconButton(
+                                                                onClick = { tampilDialogTransfer = true },
+                                                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                                                    containerColor = Color(0x33FFFFFF),
+                                                                    contentColor = aksen
+                                                                )
+                                                            ) {
+                                                                Icon(Icons.Rounded.SwapHoriz, contentDescription = "Transfer antar target")
+                                                            }
+                                                        }
+                                                        Button(
+                                                            onClick = { bukaTambahTarget() },
+                                                            colors = ButtonDefaults.buttonColors(containerColor = aksen, contentColor = tema.latar[0]),
+                                                            shape = CircleShape,
+                                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                                        ) {
+                                                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text("Baru", fontWeight = FontWeight.Bold)
                                                         }
                                                     }
-                                                },
-                                                singleLine = true,
-                                                shape = RoundedCornerShape(18.dp),
-                                                colors = OutlinedTextFieldDefaults.colors(
-                                                    focusedBorderColor = aksen,
-                                                    unfocusedBorderColor = Color(0x40FFFFFF),
-                                                    focusedTextColor = Color.White,
-                                                    unfocusedTextColor = Color.White
-                                                ),
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
+                                                }
+                                            }
+
+                                            item(key = "target_ringkasan") {
+                                                val progres = if (totalTarget > 0) (saldo.toFloat() / totalTarget).coerceIn(0f, 1f) else 0f
+                                                Column(Modifier.fillMaxWidth().kaca(kacaBrush).padding(20.dp)) {
+                                                    Text("Total Semua Target", color = Pudar, fontSize = 13.sp)
+                                                    Text(tampilNominal(totalTarget, pengaturan.sembunyikanSaldo), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                                                    Spacer(Modifier.height(10.dp))
+                                                    Bilah(progres, aksen)
+                                                    Spacer(Modifier.height(8.dp))
+                                                    Text(
+                                                        "Saldo total: ${tampilNominal(saldo, pengaturan.sembunyikanSaldo)} (${(progres * 100).toInt()}%)",
+                                                        color = Pudar,
+                                                        fontSize = 13.sp
+                                                    )
+                                                }
+                                            }
+
+                                            if (targets.isEmpty()) {
+                                                item(key = "target_kosong") {
+                                                    Column(
+                                                        Modifier.fillMaxWidth().kaca(kacaBrush).padding(22.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally
+                                                    ) {
+                                                        Text("Belum ada target tabungan.", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                                        Spacer(Modifier.height(6.dp))
+                                                        Text(
+                                                            "Tambahkan target seperti 📱 HP Baru, ✈️ Liburan, atau 🛡️ Dana Darurat.",
+                                                            color = Pudar,
+                                                            fontSize = 13.sp
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                items(targets, key = { "tg_${it.id}" }) { t ->
+                                                    val terkumpul = terkumpulPerTarget[t.id] ?: 0L
+                                                    KartuTarget(
+                                                        target = t,
+                                                        terkumpul = terkumpul,
+                                                        sembunyikanSaldo = pengaturan.sembunyikanSaldo,
+                                                        aksen = aksen,
+                                                        kacaBrush = kacaBrush,
+                                                        modifier = Modifier.animateItem(),
+                                                        onEdit = { bukaEditTarget(t) },
+                                                        onNabung = { bukaTambahTransaksi("Tambah", t.id) }
+                                                    )
+                                                }
+                                            }
                                         }
 
-                                        item(key = "riwayat_filter") {
-                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        "Riwayat" -> {
+                                            item(key = "riwayat_header") {
                                                 Row(
-                                                    Modifier.horizontalScroll(rememberScrollState()),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
                                                 ) {
-                                                    listOf("Semua", "Nabung", "Ambil").forEach { opsi ->
-                                                        FilterChip(
-                                                            selected = filterJenis == opsi,
-                                                            onClick = { filterJenis = opsi },
-                                                            label = { Text(opsi) }
+                                                    Text("Riwayat Transaksi", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                                    FilledTonalIconButton(
+                                                        onClick = { tampilDialogBackup = true },
+                                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                                            containerColor = Color(0x33FFFFFF),
+                                                            contentColor = aksen
                                                         )
+                                                    ) {
+                                                        Icon(Icons.Rounded.Download, contentDescription = "Laporan & Backup")
                                                     }
                                                 }
-                                                Row(
-                                                    Modifier.horizontalScroll(rememberScrollState()),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    listOf("Semua", "Hari Ini", "Minggu Ini", "Bulan Ini").forEach { waktu ->
-                                                        FilterChip(
-                                                            selected = filterWaktu == waktu,
-                                                            onClick = { filterWaktu = waktu },
-                                                            label = { Text(waktu) }
-                                                        )
-                                                    }
-                                                }
-                                                Row(
-                                                    Modifier.horizontalScroll(rememberScrollState()),
-                                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                                ) {
-                                                    daftarKategoriFilter.forEach { kat ->
-                                                        val label = if (kat == "Semua") kat else "${emojiUntukKategori(kat)} $kat"
-                                                        FilterChip(
-                                                            selected = filterKategori == kat,
-                                                            onClick = { filterKategori = kat },
-                                                            label = { Text(label) }
-                                                        )
-                                                    }
-                                                }
-                                                if (targets.isNotEmpty()) {
+                                            }
+
+                                            item(key = "riwayat_cari") {
+                                                OutlinedTextField(
+                                                    value = kataKunci,
+                                                    onValueChange = { kataKunci = it },
+                                                    placeholder = { Text("Cari catatan, kategori, target...", color = Pudar) },
+                                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Pudar) },
+                                                    trailingIcon = {
+                                                        if (kataKunci.isNotEmpty()) {
+                                                            IconButton(onClick = { kataKunci = "" }) {
+                                                                Icon(Icons.Rounded.Close, contentDescription = "Bersihkan", tint = Pudar)
+                                                            }
+                                                        }
+                                                    },
+                                                    singleLine = true,
+                                                    shape = RoundedCornerShape(18.dp),
+                                                    colors = OutlinedTextFieldDefaults.colors(
+                                                        focusedBorderColor = aksen,
+                                                        unfocusedBorderColor = Color(0x40FFFFFF),
+                                                        focusedTextColor = Color.White,
+                                                        unfocusedTextColor = Color.White
+                                                    ),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+
+                                            item(key = "riwayat_filter") {
+                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                     Row(
                                                         Modifier.horizontalScroll(rememberScrollState()),
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
-                                                        FilterChip(
-                                                            selected = filterTarget == null,
-                                                            onClick = { filterTarget = null },
-                                                            label = { Text("Semua Target") }
-                                                        )
-                                                        targets.forEach { t ->
+                                                        listOf("Semua", "Nabung", "Ambil", "Transfer").forEach { opsi ->
                                                             FilterChip(
-                                                                selected = filterTarget == t.id,
-                                                                onClick = { filterTarget = t.id },
-                                                                label = { Text("${t.emoji} ${t.nama}") }
+                                                                selected = filterJenis == opsi,
+                                                                onClick = { filterJenis = opsi },
+                                                                label = { Text(opsi) }
                                                             )
                                                         }
                                                     }
-                                                }
-                                                val totalFilter = hitungSaldo(riwayatTerfilter)
-                                                Text(
-                                                    "${riwayatTerfilter.size} transaksi • Bersih: ${tampilNominal(totalFilter, pengaturan.sembunyikanSaldo)} (geser kiri hapus / kanan edit)",
-                                                    color = Pudar,
-                                                    fontSize = 12.sp
-                                                )
-                                            }
-                                        }
-
-                                        if (riwayatTerfilter.isEmpty()) {
-                                            item(key = "riwayat_kosong") {
-                                                Text(
-                                                    if (riwayat.isEmpty()) "Belum ada transaksi." else "Tidak ada transaksi yang cocok dengan filter.",
-                                                    color = Pudar
-                                                )
-                                            }
-                                        } else {
-                                            items(riwayatTerfilter, key = { "rw_${it.id}" }) { item ->
-                                                KartuTransaksiSwipe(
-                                                    item = item,
-                                                    target = item.targetId?.let { mapTarget[it] },
-                                                    sembunyikanSaldo = pengaturan.sembunyikanSaldo,
-                                                    aksen = aksen,
-                                                    modifier = Modifier.animateItem(),
-                                                    onClick = { bukaEditTransaksi(item) },
-                                                    onEdit = { bukaEditTransaksi(item) },
-                                                    onHapus = { hapusTransaksiDenganUndo(item) }
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    "Setelan" -> {
-                                        halamanSetelan(
-                                            pengaturan = pengaturan,
-                                            tema = tema,
-                                            perangkatPunyaKunciLayar = perangkatPunyaKunciLayar,
-                                            jumlahTransaksi = riwayat.size,
-                                            jumlahTarget = targets.size,
-                                            kacaModifier = Modifier.fillMaxWidth().kaca(),
-                                            onUbahTema = { namaTema ->
-                                                getarHalus()
-                                                ubahPengaturan(pengaturan.copy(tema = namaTema))
-                                            },
-                                            onUbahSembunyiSaldo = { aktif ->
-                                                getarHalus()
-                                                ubahPengaturan(pengaturan.copy(sembunyikanSaldo = aktif))
-                                            },
-                                            onUbahHaptic = { aktif ->
-                                                ubahPengaturan(pengaturan.copy(hapticAktif = aktif))
-                                            },
-                                            onTogglePengingat = { aktif ->
-                                                if (!aktif) {
-                                                    ubahPengaturan(pengaturan.copy(pengingatAktif = false))
-                                                    beriTahu("Pengingat harian dimatikan.")
-                                                } else if (
-                                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                                    ContextCompat.checkSelfPermission(
-                                                        this@MainActivity,
-                                                        Manifest.permission.POST_NOTIFICATIONS
-                                                    ) != PackageManager.PERMISSION_GRANTED
-                                                ) {
-                                                    izinNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                                } else {
-                                                    ubahPengaturan(pengaturan.copy(pengingatAktif = true))
-                                                    beriTahu("Pengingat aktif pukul ${formatJam(pengaturan.pengingatJam, pengaturan.pengingatMenit)}.")
-                                                }
-                                            },
-                                            onPilihJamPengingat = {
-                                                TimePickerDialog(
-                                                    this@MainActivity,
-                                                    { _, jam, menit ->
-                                                        ubahPengaturan(
-                                                            pengaturan.copy(
-                                                                pengingatJam = jam,
-                                                                pengingatMenit = menit
+                                                    Row(
+                                                        Modifier.horizontalScroll(rememberScrollState()),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        listOf("Semua", "Hari Ini", "Minggu Ini", "Bulan Ini").forEach { waktu ->
+                                                            FilterChip(
+                                                                selected = filterWaktu == waktu,
+                                                                onClick = { filterWaktu = waktu },
+                                                                label = { Text(waktu) }
                                                             )
-                                                        )
-                                                        beriTahu("Jam pengingat diatur ke ${formatJam(jam, menit)}.")
-                                                    },
-                                                    pengaturan.pengingatJam,
-                                                    pengaturan.pengingatMenit,
-                                                    true
-                                                ).show()
-                                            },
-                                            onPilihNominalPengingat = {
-                                                tampilDialogNominalPengingat = true
-                                            },
-                                            onTogglePin = { aktif ->
-                                                modeDialogPin = if (aktif) "buat" else "matikan"
-                                            },
-                                            onUbahPin = {
-                                                modeDialogPin = "ubah"
-                                            },
-                                            onToggleBiometrik = { aktif ->
-                                                ubahPengaturan(pengaturan.copy(biometrikAktif = aktif))
-                                            },
-                                            onBukaBackup = {
-                                                tampilDialogBackup = true
-                                            },
-                                            onMintaResetData = {
-                                                tampilKonfirmasiReset = true
+                                                        }
+                                                    }
+                                                    Row(
+                                                        Modifier.horizontalScroll(rememberScrollState()),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        daftarKategoriFilter.forEach { kat ->
+                                                            val label = if (kat == "Semua") kat else "${emojiUntukKategori(kat, pengaturan)} $kat"
+                                                            FilterChip(
+                                                                selected = filterKategori == kat,
+                                                                onClick = { filterKategori = kat },
+                                                                label = { Text(label) }
+                                                            )
+                                                        }
+                                                    }
+                                                    if (targets.isNotEmpty()) {
+                                                        Row(
+                                                            Modifier.horizontalScroll(rememberScrollState()),
+                                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                        ) {
+                                                            FilterChip(
+                                                                selected = filterTarget == null,
+                                                                onClick = { filterTarget = null },
+                                                                label = { Text("Semua Target") }
+                                                            )
+                                                            targets.forEach { t ->
+                                                                FilterChip(
+                                                                    selected = filterTarget == t.id,
+                                                                    onClick = { filterTarget = t.id },
+                                                                    label = { Text("${t.emoji} ${t.nama}") }
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    val totalFilter = hitungSaldo(riwayatTerfilter)
+                                                    Text(
+                                                        "${riwayatTerfilter.size} transaksi • Bersih: ${tampilNominal(totalFilter, pengaturan.sembunyikanSaldo)} (geser kiri hapus / kanan edit)",
+                                                        color = Pudar,
+                                                        fontSize = 12.sp
+                                                    )
+                                                }
                                             }
-                                        )
+
+                                            if (riwayatTerfilter.isEmpty()) {
+                                                item(key = "riwayat_kosong") {
+                                                    Text(
+                                                        if (riwayat.isEmpty()) "Belum ada transaksi." else "Tidak ada transaksi yang cocok dengan filter.",
+                                                        color = Pudar
+                                                    )
+                                                }
+                                            } else {
+                                                items(riwayatTerfilter, key = { "rw_${it.id}" }) { item ->
+                                                    KartuTransaksiSwipe(
+                                                        item = item,
+                                                        target = item.targetId?.let { mapTarget[it] },
+                                                        pengaturan = pengaturan,
+                                                        aksen = aksen,
+                                                        kacaBrush = kacaBrush,
+                                                        modifier = Modifier.animateItem(),
+                                                        onClick = { bukaEditTransaksi(item) },
+                                                        onEdit = { bukaEditTransaksi(item) },
+                                                        onHapus = { hapusTransaksiDenganUndo(item) }
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        "Setelan" -> {
+                                            halamanSetelan(
+                                                pengaturan = pengaturan,
+                                                tema = tema,
+                                                perangkatPunyaKunciLayar = perangkatPunyaKunciLayar,
+                                                jumlahTransaksi = riwayat.size,
+                                                jumlahTarget = targets.size,
+                                                jumlahPencapaianTerbuka = daftarPencapaian.count { it.terbuka },
+                                                totalPencapaian = daftarPencapaian.size,
+                                                kacaModifier = Modifier.fillMaxWidth().kaca(kacaBrush),
+                                                onUbahNamaPanggilan = { tampilDialogNama = true },
+                                                onUbahTema = { namaTema ->
+                                                    getarHalus()
+                                                    ubahPengaturan(pengaturan.copy(tema = namaTema))
+                                                },
+                                                onUbahIntensitasKaca = { v ->
+                                                    ubahPengaturan(pengaturan.copy(intensitasKaca = v))
+                                                },
+                                                onUbahSkalaTeks = { v ->
+                                                    ubahPengaturan(pengaturan.copy(skalaTeks = v))
+                                                },
+                                                onUbahSembunyiSaldo = { aktif ->
+                                                    getarHalus()
+                                                    ubahPengaturan(pengaturan.copy(sembunyikanSaldo = aktif))
+                                                },
+                                                onUbahHaptic = { aktif ->
+                                                    ubahPengaturan(pengaturan.copy(hapticAktif = aktif))
+                                                },
+                                                onTogglePengingat = { aktif ->
+                                                    if (!aktif) {
+                                                        ubahPengaturan(pengaturan.copy(pengingatAktif = false))
+                                                        beriTahu("Pengingat dimatikan.")
+                                                    } else if (
+                                                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                        ContextCompat.checkSelfPermission(
+                                                            this@MainActivity,
+                                                            Manifest.permission.POST_NOTIFICATIONS
+                                                        ) != PackageManager.PERMISSION_GRANTED
+                                                    ) {
+                                                        izinNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                    } else {
+                                                        ubahPengaturan(pengaturan.copy(pengingatAktif = true))
+                                                        beriTahu("Pengingat aktif pukul ${formatJam(pengaturan.pengingatJam, pengaturan.pengingatMenit)}.")
+                                                    }
+                                                },
+                                                onToggleHariPengingat = { hari ->
+                                                    val sekarang = pengaturan.pengingatHari
+                                                    val baru = if (hari in sekarang) {
+                                                        if (sekarang.size > 1) sekarang - hari else sekarang
+                                                    } else {
+                                                        sekarang + hari
+                                                    }
+                                                    ubahPengaturan(pengaturan.copy(pengingatHari = baru))
+                                                },
+                                                onTogglePengingatSmart = { aktif ->
+                                                    ubahPengaturan(pengaturan.copy(pengingatHanyaJikaBelumNabung = aktif))
+                                                },
+                                                onPilihJamPengingat = {
+                                                    TimePickerDialog(
+                                                        this@MainActivity,
+                                                        { _, jam, menit ->
+                                                            ubahPengaturan(
+                                                                pengaturan.copy(
+                                                                    pengingatJam = jam,
+                                                                    pengingatMenit = menit
+                                                                )
+                                                            )
+                                                            beriTahu("Jam pengingat diatur ke ${formatJam(jam, menit)}.")
+                                                        },
+                                                        pengaturan.pengingatJam,
+                                                        pengaturan.pengingatMenit,
+                                                        true
+                                                    ).show()
+                                                },
+                                                onPilihNominalPengingat = { tampilDialogNominalPengingat = true },
+                                                onBukaBudget = { tampilDialogBudget = true },
+                                                onBukaKategoriKustom = { tampilDialogKategori = true },
+                                                onBukaBerulang = { tampilDialogBerulang = true },
+                                                onBukaTransfer = { tampilDialogTransfer = true },
+                                                onBukaPencapaian = { tampilDialogPencapaian = true },
+                                                onTogglePin = { aktif -> modeDialogPin = if (aktif) "buat" else "matikan" },
+                                                onUbahPin = { modeDialogPin = "ubah" },
+                                                onToggleBiometrik = { aktif ->
+                                                    ubahPengaturan(pengaturan.copy(biometrikAktif = aktif))
+                                                },
+                                                onBukaBackup = { tampilDialogBackup = true },
+                                                onMintaResetData = { tampilKonfirmasiReset = true }
+                                            )
+                                        }
                                     }
                                 }
+                                JudulKaca(
+                                    tampil = judulKecil,
+                                    saldo = tampilNominal(saldo, pengaturan.sembunyikanSaldo),
+                                    warnaLatar = tema.latar[1].copy(alpha = 0.88f),
+                                    aksen = aksen,
+                                    kacaBrush = kacaBrush
+                                )
                             }
-                            JudulKaca(
-                                tampil = judulKecil,
-                                saldo = tampilNominal(saldo, pengaturan.sembunyikanSaldo),
-                                warnaLatar = tema.latar[1].copy(alpha = 0.88f),
-                                aksen = aksen
+
+                            MenuKacaBawah(
+                                halaman = halaman,
+                                dasarBrush = menuDasarBrush,
+                                pillFillBrush = pillFillBrush,
+                                pillBorderBrush = pillBorderBrush,
+                                onPilih = { dipilih ->
+                                    if (dipilih != halaman) {
+                                        getarHalus()
+                                        halaman = dipilih
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
                             )
                         }
 
-                        // Menu bawah melayang bergaya iOS Liquid Glass
-                        MenuKacaBawah(
-                            halaman = halaman,
-                            dasarBrush = menuDasarBrush,
-                            pillFillBrush = pillFillBrush,
-                            pillBorderBrush = pillBorderBrush,
-                            onPilih = { dipilih ->
-                                if (dipilih != halaman) {
-                                    getarHalus()
-                                    halaman = dipilih
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                        SnackbarHost(
+                            hostState = snackbar,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .safeDrawingPadding()
+                                .padding(bottom = 76.dp, start = 20.dp, end = 20.dp)
+                        )
+
+                        KonfetiOverlay(
+                            tampil = tampilKonfeti,
+                            onSelesai = { tampilKonfeti = false }
                         )
                     }
 
-                    SnackbarHost(
-                        hostState = snackbar,
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .safeDrawingPadding()
-                            .padding(bottom = 76.dp, start = 20.dp, end = 20.dp)
-                    )
-                }
-
-                // Dialog Transaksi
-                if (tampilDialogTransaksi) {
-                    DialogTransaksi(
-                        jenisAwal = jenisDialog,
-                        transaksiEdit = transaksiEdit,
-                        targetDefaultId = targetDefaultId,
-                        targets = targets,
-                        saldoSaatIni = saldo,
-                        sembunyikanSaldo = pengaturan.sembunyikanSaldo,
-                        onSimpan = { jenis, nominal, kategori, catatan, targetId ->
-                            val edit = transaksiEdit
-                            val riwayatBaru = if (edit == null) {
-                                listOf(
-                                    Transaksi(
-                                        judul = jenis,
-                                        jumlah = nominal,
-                                        kategori = kategori,
-                                        catatan = catatan,
-                                        targetId = targetId
-                                    )
-                                ) + riwayat
-                            } else {
-                                riwayat.map {
-                                    if (it.id == edit.id) {
-                                        it.copy(
+                    if (tampilDialogTransaksi) {
+                        DialogTransaksi(
+                            jenisAwal = jenisDialog,
+                            transaksiEdit = transaksiEdit,
+                            targetDefaultId = targetDefaultId,
+                            targets = targets,
+                            saldoSaatIni = saldo,
+                            pengaturan = pengaturan,
+                            tema = tema,
+                            onSimpan = { jenis, nominal, kategori, catatan, targetId, lampiranPath ->
+                                val edit = transaksiEdit
+                                val riwayatBaru = if (edit == null) {
+                                    listOf(
+                                        Transaksi(
                                             judul = jenis,
                                             jumlah = nominal,
                                             kategori = kategori,
                                             catatan = catatan,
-                                            targetId = targetId
+                                            targetId = targetId,
+                                            lampiranPath = lampiranPath
                                         )
-                                    } else it
+                                    ) + riwayat
+                                } else {
+                                    riwayat.map {
+                                        if (it.id == edit.id) {
+                                            it.copy(
+                                                judul = jenis,
+                                                jumlah = nominal,
+                                                kategori = kategori,
+                                                catatan = catatan,
+                                                targetId = targetId,
+                                                lampiranPath = lampiranPath
+                                            )
+                                        } else it
+                                    }
                                 }
-                            }
 
-                            if (hitungSaldo(riwayatBaru) < 0L) {
-                                return@DialogTransaksi "Saldo tidak mencukupi untuk perubahan ini."
-                            }
-                            getarHalus(kuat = true)
-                            simpanSemua(riwayatBaru, targets)
-                            tampilDialogTransaksi = false
-                            beriTahu(if (edit == null) "Transaksi disimpan." else "Transaksi diperbarui.")
-                            null
-                        },
-                        onHapus = transaksiEdit?.let { edit ->
-                            {
+                                if (hitungSaldo(riwayatBaru) < 0L) {
+                                    return@DialogTransaksi "Saldo tidak mencukupi untuk perubahan ini."
+                                }
+                                getarHalus(kuat = true)
+                                simpanSemua(riwayatBaru, targets)
                                 tampilDialogTransaksi = false
-                                hapusTransaksiDenganUndo(edit)
-                            }
-                        },
-                        onTutup = { tampilDialogTransaksi = false }
-                    )
-                }
+                                beriTahu(if (edit == null) "Transaksi disimpan." else "Transaksi diperbarui.")
+                                null
+                            },
+                            onSimpanSplit = { _, kategori, catatan, alokasi, lampiranPath ->
+                                val waktu = System.currentTimeMillis()
+                                val baru = alokasi.map { (tid, bagian) ->
+                                    Transaksi(
+                                        judul = "Tambah",
+                                        jumlah = bagian,
+                                        waktu = waktu,
+                                        kategori = kategori,
+                                        catatan = if (catatan.isNotBlank()) "$catatan (Split)" else "Split Target",
+                                        targetId = tid,
+                                        lampiranPath = lampiranPath
+                                    )
+                                }
+                                getarHalus(kuat = true)
+                                simpanSemua(baru + riwayat, targets)
+                                tampilDialogTransaksi = false
+                                beriTahu("Tabungan dibagi ke ${alokasi.size} target.")
+                                null
+                            },
+                            onHapus = transaksiEdit?.let { edit ->
+                                {
+                                    tampilDialogTransaksi = false
+                                    hapusTransaksiDenganUndo(edit)
+                                }
+                            },
+                            onTutup = { tampilDialogTransaksi = false }
+                        )
+                    }
 
-                // Dialog Target
-                if (tampilDialogTarget) {
-                    DialogTarget(
-                        targetEdit = targetEdit,
-                        onSimpan = { nama, nominal, emoji, deadline ->
-                            val edit = targetEdit
-                            val targetsBaru = if (edit == null) {
-                                targets + TargetTabungan(
-                                    nama = nama,
-                                    nominal = nominal,
-                                    emoji = emoji,
-                                    deadline = deadline
-                                )
-                            } else {
-                                targets.map {
-                                    if (it.id == edit.id) {
-                                        it.copy(
-                                            nama = nama,
-                                            nominal = nominal,
-                                            emoji = emoji,
-                                            deadline = deadline
-                                        )
-                                    } else it
+                    if (tampilDialogTarget) {
+                        DialogTarget(
+                            targetEdit = targetEdit,
+                            tema = tema,
+                            onSimpan = { nama, nominal, emoji, deadline ->
+                                val edit = targetEdit
+                                val targetsBaru = if (edit == null) {
+                                    targets + TargetTabungan(
+                                        nama = nama,
+                                        nominal = nominal,
+                                        emoji = emoji,
+                                        deadline = deadline
+                                    )
+                                } else {
+                                    targets.map {
+                                        if (it.id == edit.id) {
+                                            it.copy(
+                                                nama = nama,
+                                                nominal = nominal,
+                                                emoji = emoji,
+                                                deadline = deadline
+                                            )
+                                        } else it
+                                    }
                                 }
-                            }
-                            getarHalus()
-                            simpanSemua(riwayat, targetsBaru)
-                            tampilDialogTarget = false
-                            beriTahu(if (edit == null) "Target ditambahkan." else "Target diperbarui.")
-                        },
-                        onHapus = targetEdit?.let { edit ->
-                            {
-                                val targetsBaru = targets.filterNot { it.id == edit.id }
-                                val riwayatBaru = riwayat.map {
-                                    if (it.targetId == edit.id) it.copy(targetId = null) else it
-                                }
-                                if (filterTarget == edit.id) filterTarget = null
-                                simpanSemua(riwayatBaru, targetsBaru)
+                                getarHalus()
+                                simpanSemua(riwayat, targetsBaru)
                                 tampilDialogTarget = false
-                                beriTahu("Target dihapus.")
+                                beriTahu(if (edit == null) "Target ditambahkan." else "Target diperbarui.")
+                            },
+                            onHapus = targetEdit?.let { edit ->
+                                {
+                                    val targetsBaru = targets.filterNot { it.id == edit.id }
+                                    val riwayatBaru = riwayat.map {
+                                        if (it.targetId == edit.id) it.copy(targetId = null) else it
+                                    }
+                                    if (filterTarget == edit.id) filterTarget = null
+                                    simpanSemua(riwayatBaru, targetsBaru)
+                                    tampilDialogTarget = false
+                                    beriTahu("Target dihapus.")
+                                }
+                            },
+                            onTutup = { tampilDialogTarget = false }
+                        )
+                    }
+
+                    if (tampilDialogTransfer) {
+                        DialogTransferTarget(
+                            targets = targets,
+                            terkumpulMap = terkumpulPerTarget,
+                            tema = tema,
+                            onTransfer = { asalId, tujuanId, nominal, catatan ->
+                                val saldoAsal = terkumpulPerTarget[asalId] ?: 0L
+                                if (nominal > saldoAsal) {
+                                    "Saldo target asal hanya ${rupiah(saldoAsal)}."
+                                } else {
+                                    val waktu = System.currentTimeMillis()
+                                    val namaAsal = mapTarget[asalId]?.nama.orEmpty()
+                                    val namaTujuan = mapTarget[tujuanId]?.nama.orEmpty()
+                                    val ket = catatan.ifBlank { "Transfer $namaAsal → $namaTujuan" }
+                                    val keluar = Transaksi(
+                                        judul = "Ambil",
+                                        jumlah = nominal,
+                                        waktu = waktu,
+                                        catatan = ket,
+                                        kategori = "Transfer",
+                                        targetId = asalId,
+                                        isTransfer = true
+                                    )
+                                    val masuk = Transaksi(
+                                        judul = "Tambah",
+                                        jumlah = nominal,
+                                        waktu = waktu,
+                                        catatan = ket,
+                                        kategori = "Transfer",
+                                        targetId = tujuanId,
+                                        isTransfer = true
+                                    )
+                                    getarHalus(kuat = true)
+                                    simpanSemua(listOf(masuk, keluar) + riwayat, targets)
+                                    tampilDialogTransfer = false
+                                    beriTahu("Berhasil transfer ${rupiah(nominal)} ke $namaTujuan.")
+                                    null
+                                }
+                            },
+                            onTutup = { tampilDialogTransfer = false }
+                        )
+                    }
+
+                    if (tampilDialogBackup) {
+                        val stempel = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                        DialogBackup(
+                            jumlahTransaksi = riwayat.size,
+                            jumlahTarget = targets.size,
+                            onEksporCsv = {
+                                tampilDialogBackup = false
+                                eksporCsvLauncher.launch("TabungKu_$stempel.csv")
+                            },
+                            onEksporJson = {
+                                tampilDialogBackup = false
+                                eksporJsonLauncher.launch("TabungKu_Backup_$stempel.json")
+                            },
+                            onEksporPdf = {
+                                tampilDialogBackup = false
+                                eksporPdfLauncher.launch("TabungKu_Laporan_$stempel.pdf")
+                            },
+                            onEksporKartuPng = {
+                                tampilDialogBackup = false
+                                eksporPngLauncher.launch("TabungKu_Ringkasan_$stempel.png")
+                            },
+                            onImporJson = {
+                                imporJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                            onTutup = { tampilDialogBackup = false }
+                        )
+                    }
+
+                    if (tampilDialogNominalPengingat) {
+                        DialogNominalPengingat(
+                            nominalAwal = pengaturan.pengingatNominal,
+                            onSimpan = { nominalBaru ->
+                                ubahPengaturan(pengaturan.copy(pengingatNominal = nominalBaru))
+                                tampilDialogNominalPengingat = false
+                                beriTahu("Target pengingat harian diubah ke ${rupiah(nominalBaru)}.")
+                            },
+                            onTutup = { tampilDialogNominalPengingat = false }
+                        )
+                    }
+
+                    if (tampilDialogBudget) {
+                        DialogBudget(
+                            budgetAwal = pengaturan.budgetBulanan,
+                            onSimpan = { budgetBaru ->
+                                ubahPengaturan(pengaturan.copy(budgetBulanan = budgetBaru))
+                                tampilDialogBudget = false
+                                beriTahu(if (budgetBaru > 0L) "Anggaran bulanan diatur ke ${rupiah(budgetBaru)}." else "Anggaran bulanan dimatikan.")
+                            },
+                            onTutup = { tampilDialogBudget = false }
+                        )
+                    }
+
+                    if (tampilDialogKategori) {
+                        DialogKategoriKustom(
+                            pengaturan = pengaturan,
+                            onSimpan = { masuk, keluar ->
+                                ubahPengaturan(
+                                    pengaturan.copy(
+                                        kategoriKustomMasuk = masuk,
+                                        kategoriKustomKeluar = keluar
+                                    )
+                                )
+                                tampilDialogKategori = false
+                                beriTahu("Kategori kustom disimpan.")
+                            },
+                            onTutup = { tampilDialogKategori = false }
+                        )
+                    }
+
+                    if (tampilDialogBerulang) {
+                        DialogTransaksiBerulang(
+                            pengaturan = pengaturan,
+                            targets = targets,
+                            onSimpan = { jadwal ->
+                                ubahPengaturan(pengaturan.copy(transaksiBerulang = jadwal))
+                                tampilDialogBerulang = false
+                                beriTahu("Jadwal transaksi berulang disimpan.")
+                            },
+                            onTutup = { tampilDialogBerulang = false }
+                        )
+                    }
+
+                    if (tampilDialogPencapaian) {
+                        DialogPencapaian(
+                            daftar = daftarPencapaian,
+                            tema = tema,
+                            onTutup = { tampilDialogPencapaian = false }
+                        )
+                    }
+
+                    if (tampilDialogNama) {
+                        var namaInput by remember { mutableStateOf(pengaturan.namaPanggilan) }
+                        AlertDialog(
+                            onDismissRequest = { tampilDialogNama = false },
+                            title = { Text("Nama Panggilan") },
+                            text = {
+                                OutlinedTextField(
+                                    value = namaInput,
+                                    onValueChange = { namaInput = it.take(24) },
+                                    label = { Text("Misal: Aidil") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    ubahPengaturan(pengaturan.copy(namaPanggilan = namaInput.trim()))
+                                    tampilDialogNama = false
+                                }) { Text("Simpan", fontWeight = FontWeight.Bold) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { tampilDialogNama = false }) { Text("Batal") }
                             }
-                        },
-                        onTutup = { tampilDialogTarget = false }
-                    )
-                }
+                        )
+                    }
 
-                // Dialog Backup
-                if (tampilDialogBackup) {
-                    val stempel = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
-                    DialogBackup(
-                        jumlahTransaksi = riwayat.size,
-                        jumlahTarget = targets.size,
-                        onEksporCsv = {
-                            tampilDialogBackup = false
-                            eksporCsvLauncher.launch("TabungKu_$stempel.csv")
-                        },
-                        onEksporJson = {
-                            tampilDialogBackup = false
-                            eksporJsonLauncher.launch("TabungKu_Backup_$stempel.json")
-                        },
-                        onImporJson = {
-                            imporJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                        },
-                        onTutup = { tampilDialogBackup = false }
-                    )
-                }
-
-                // Dialog Nominal Pengingat
-                if (tampilDialogNominalPengingat) {
-                    DialogNominalPengingat(
-                        nominalAwal = pengaturan.pengingatNominal,
-                        onSimpan = { nominalBaru ->
-                            ubahPengaturan(pengaturan.copy(pengingatNominal = nominalBaru))
-                            tampilDialogNominalPengingat = false
-                            beriTahu("Target pengingat harian diubah ke ${rupiah(nominalBaru)}.")
-                        },
-                        onTutup = { tampilDialogNominalPengingat = false }
-                    )
-                }
-
-                // Dialog PIN (buat / ubah / matikan)
-                modeDialogPin?.let { mode ->
-                    DialogPin(
-                        judul = when (mode) {
-                            "matikan" -> "Matikan Kunci PIN"
-                            "ubah" -> "PIN Baru"
-                            else -> "Atur PIN 4 Digit"
-                        },
-                        deskripsi = when (mode) {
-                            "matikan" -> "Masukkan PIN saat ini untuk menonaktifkan kunci aplikasi."
-                            else -> "Pilih 4 angka untuk melindungi aplikasi TabungKu."
-                        },
-                        onSelesai = { input ->
-                            if (mode == "matikan") {
-                                if (hashPin(input) != pengaturan.pinHash) {
-                                    "PIN salah. Coba lagi."
+                    modeDialogPin?.let { mode ->
+                        DialogPin(
+                            judul = when (mode) {
+                                "matikan" -> "Matikan Kunci PIN"
+                                "ubah" -> "PIN Baru"
+                                else -> "Atur PIN 4 Digit"
+                            },
+                            deskripsi = when (mode) {
+                                "matikan" -> "Masukkan PIN saat ini untuk menonaktifkan kunci aplikasi."
+                                else -> "Pilih 4 angka untuk melindungi aplikasi TabungKu."
+                            },
+                            onSelesai = { input ->
+                                if (mode == "matikan") {
+                                    if (hashPin(input) != pengaturan.pinHash) {
+                                        "PIN salah. Coba lagi."
+                                    } else {
+                                        ubahPengaturan(
+                                            pengaturan.copy(
+                                                kunciPinAktif = false,
+                                                pinHash = "",
+                                                biometrikAktif = false
+                                            )
+                                        )
+                                        modeDialogPin = null
+                                        beriTahu("Kunci PIN dimatikan.")
+                                        null
+                                    }
                                 } else {
                                     ubahPengaturan(
                                         pengaturan.copy(
-                                            kunciPinAktif = false,
-                                            pinHash = "",
-                                            biometrikAktif = false
+                                            kunciPinAktif = true,
+                                            pinHash = hashPin(input)
                                         )
                                     )
                                     modeDialogPin = null
-                                    beriTahu("Kunci PIN dimatikan.")
+                                    beriTahu("PIN berhasil disimpan.")
                                     null
-                                }
-                            } else {
-                                ubahPengaturan(
-                                    pengaturan.copy(
-                                        kunciPinAktif = true,
-                                        pinHash = hashPin(input)
-                                    )
-                                )
-                                modeDialogPin = null
-                                beriTahu("PIN berhasil disimpan.")
-                                null
-                            }
-                        },
-                        onTutup = { modeDialogPin = null }
-                    )
-                }
-
-                // Konfirmasi Reset Semua Data
-                if (tampilKonfirmasiReset) {
-                    AlertDialog(
-                        onDismissRequest = { tampilKonfirmasiReset = false },
-                        title = { Text("Reset Semua Data?") },
-                        text = { Text("Semua riwayat transaksi dan target tabungan akan dihapus permanen. Sebaiknya cadangkan data JSON terlebih dahulu.") },
-                        confirmButton = {
-                            TextButton(onClick = {
-                                tampilKonfirmasiReset = false
-                                hapusSemuaData(prefs)
-                                riwayat = emptyList()
-                                targets = emptyList()
-                                filterTarget = null
-                                perbaruiSemuaWidget(this@MainActivity)
-                                beriTahu("Semua data berhasil direset.")
-                            }) {
-                                Text("Hapus Semua", color = MerahMuda, fontWeight = FontWeight.Bold)
-                            }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { tampilKonfirmasiReset = false }) { Text("Batal") }
-                        }
-                    )
-                }
-
-                // Layar Kunci Aplikasi saat dibuka
-                if (terkunci) {
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(tema.latarBrush),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        DialogPin(
-                            judul = "TabungKu Terkunci",
-                            deskripsi = "Masukkan 4 digit PIN untuk melanjutkan.",
-                            onSelesai = { input ->
-                                if (hashPin(input) == pengaturan.pinHash) {
-                                    getarHalus()
-                                    terkunci = false
-                                    null
-                                } else {
-                                    "PIN tidak cocok. Coba lagi."
                                 }
                             },
-                            tombolBiometrik = if (pengaturan.biometrikAktif && perangkatPunyaKunciLayar) {
-                                {
-                                    TextButton(onClick = { bukaKunciPerangkat() }) {
-                                        Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Gunakan Kunci Layar / Sidik Jari")
-                                    }
-                                }
-                            } else null
+                            onTutup = { modeDialogPin = null }
                         )
+                    }
+
+                    if (tampilKonfirmasiReset) {
+                        AlertDialog(
+                            onDismissRequest = { tampilKonfirmasiReset = false },
+                            title = { Text("Reset Semua Data?") },
+                            text = { Text("Semua riwayat transaksi dan target tabungan akan dihapus permanen. Sebaiknya cadangkan data JSON terlebih dahulu.") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    tampilKonfirmasiReset = false
+                                    hapusSemuaData(prefs)
+                                    riwayat = emptyList()
+                                    targets = emptyList()
+                                    filterTarget = null
+                                    perbaruiSemuaWidget(this@MainActivity)
+                                    beriTahu("Semua data berhasil direset.")
+                                }) {
+                                    Text("Hapus Semua", color = MerahMuda, fontWeight = FontWeight.Bold)
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { tampilKonfirmasiReset = false }) { Text("Batal") }
+                            }
+                        )
+                    }
+
+                    if (terkunci) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(tema.latarBrush),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            DialogPin(
+                                judul = "TabungKu Terkunci",
+                                deskripsi = "Masukkan 4 digit PIN untuk melanjutkan.",
+                                onSelesai = { input ->
+                                    if (hashPin(input) == pengaturan.pinHash) {
+                                        getarHalus()
+                                        terkunci = false
+                                        null
+                                    } else {
+                                        "PIN tidak cocok. Coba lagi."
+                                    }
+                                },
+                                tombolBiometrik = if (pengaturan.biometrikAktif && perangkatPunyaKunciLayar) {
+                                    {
+                                        TextButton(onClick = { bukaKunciPerangkat() }) {
+                                            Icon(Icons.Rounded.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Gunakan Kunci Layar / Sidik Jari")
+                                        }
+                                    }
+                                } else null
+                            )
+                        }
                     }
                 }
             }
@@ -1204,8 +1472,9 @@ class MainActivity : ComponentActivity() {
 private fun KartuTransaksiSwipe(
     item: Transaksi,
     target: TargetTabungan?,
-    sembunyikanSaldo: Boolean,
+    pengaturan: PengaturanApp,
     aksen: Color,
+    kacaBrush: Brush,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
     onEdit: () -> Unit,
@@ -1247,16 +1516,8 @@ private fun KartuTransaksiSwipe(
                 contentAlignment = align
             ) {
                 when (arah) {
-                    SwipeToDismissBoxValue.EndToStart -> Icon(
-                        Icons.Rounded.Delete,
-                        contentDescription = "Hapus",
-                        tint = MerahMuda
-                    )
-                    SwipeToDismissBoxValue.StartToEnd -> Icon(
-                        Icons.Rounded.Edit,
-                        contentDescription = "Edit",
-                        tint = Color.White
-                    )
+                    SwipeToDismissBoxValue.EndToStart -> Icon(Icons.Rounded.Delete, contentDescription = "Hapus", tint = MerahMuda)
+                    SwipeToDismissBoxValue.StartToEnd -> Icon(Icons.Rounded.Edit, contentDescription = "Edit", tint = Color.White)
                     else -> Unit
                 }
             }
@@ -1265,8 +1526,9 @@ private fun KartuTransaksiSwipe(
         KartuTransaksi(
             item = item,
             target = target,
-            sembunyikanSaldo = sembunyikanSaldo,
+            pengaturan = pengaturan,
             aksen = aksen,
+            kacaBrush = kacaBrush,
             onClick = onClick
         )
     }
@@ -1276,8 +1538,9 @@ private fun KartuTransaksiSwipe(
 private fun KartuTransaksi(
     item: Transaksi,
     target: TargetTabungan?,
-    sembunyikanSaldo: Boolean,
+    pengaturan: PengaturanApp,
     aksen: Color,
+    kacaBrush: Brush,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -1286,7 +1549,7 @@ private fun KartuTransaksi(
     Row(
         modifier
             .fillMaxWidth()
-            .kaca()
+            .kaca(kacaBrush)
             .clickable(onClick = onClick)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1297,14 +1560,21 @@ private fun KartuTransaksi(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    if (masuk) "Nabung" else "Ambil",
+                    when {
+                        item.isTransfer -> "Transfer"
+                        masuk -> "Nabung"
+                        else -> "Ambil"
+                    },
                     color = Color.White,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 15.sp
                 )
-                TagKecil("${emojiUntukKategori(kategoriLabel)} $kategoriLabel", Color(0x33FFFFFF), Color.White)
+                TagKecil("${emojiUntukKategori(kategoriLabel, pengaturan)} $kategoriLabel", Color(0x33FFFFFF), Color.White)
                 if (target != null) {
                     TagKecil("${target.emoji} ${target.nama}", aksen.copy(alpha = 0.22f), aksen)
+                }
+                if (!item.lampiranPath.isNullOrBlank()) {
+                    Text("📎", fontSize = 11.sp)
                 }
             }
             if (item.catatan.isNotBlank()) {
@@ -1320,8 +1590,12 @@ private fun KartuTransaksi(
         }
         Spacer(Modifier.width(10.dp))
         Text(
-            (if (masuk) "+ " else "− ") + tampilNominal(item.jumlah, sembunyikanSaldo),
-            color = if (masuk) HijauMuda else MerahMuda,
+            (if (masuk) "+ " else "− ") + tampilNominal(item.jumlah, pengaturan.sembunyikanSaldo),
+            color = when {
+                item.isTransfer -> aksen
+                masuk -> HijauMuda
+                else -> MerahMuda
+            },
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp
         )
@@ -1334,6 +1608,7 @@ private fun KartuTarget(
     terkumpul: Long,
     sembunyikanSaldo: Boolean,
     aksen: Color,
+    kacaBrush: Brush,
     modifier: Modifier = Modifier,
     onEdit: () -> Unit,
     onNabung: () -> Unit
@@ -1345,7 +1620,7 @@ private fun KartuTarget(
     Column(
         modifier
             .fillMaxWidth()
-            .kaca()
+            .kaca(kacaBrush)
             .clickable(onClick = onEdit)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1413,7 +1688,7 @@ private fun Bilah(progres: Float, aksen: Color) {
 }
 
 @Composable
-private fun Tombol(ikon: String, nama: String, aksen: Color, klik: () -> Unit) {
+private fun Tombol(ikon: String, nama: String, aksen: Color, kacaBrush: Brush, klik: () -> Unit) {
     val sentuh = remember { MutableInteractionSource() }
     val ditekan by sentuh.collectIsPressedAsState()
     val skala by animateFloatAsState(
@@ -1423,7 +1698,7 @@ private fun Tombol(ikon: String, nama: String, aksen: Color, klik: () -> Unit) {
     )
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(68.dp).scale(skala).kaca(CircleShape)
+            Modifier.size(68.dp).scale(skala).kaca(kacaBrush, CircleShape)
                 .clickable(interactionSource = sentuh, indication = null, onClick = klik),
             contentAlignment = Alignment.Center
         ) {
@@ -1434,9 +1709,8 @@ private fun Tombol(ikon: String, nama: String, aksen: Color, klik: () -> Unit) {
     }
 }
 
-// Bilah judul kaca yang turun saat layar digeser
 @Composable
-private fun JudulKaca(tampil: Boolean, saldo: String, warnaLatar: Color, aksen: Color) {
+private fun JudulKaca(tampil: Boolean, saldo: String, warnaLatar: Color, aksen: Color, kacaBrush: Brush) {
     AnimatedVisibility(
         visible = tampil,
         enter = slideInVertically { -it } + fadeIn(),
@@ -1448,7 +1722,7 @@ private fun JudulKaca(tampil: Boolean, saldo: String, warnaLatar: Color, aksen: 
                 .padding(top = 8.dp)
                 .clip(CircleShape)
                 .background(warnaLatar)
-                .kaca(CircleShape)
+                .kaca(kacaBrush, CircleShape)
                 .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
             Text("TabungKu", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -1544,7 +1818,6 @@ private fun MenuKacaBawah(
                     )
                 }
         ) {
-            // Indikator pill kaca yang meluncur halus antar tab (GPU-only graphicsLayer)
             Box(
                 Modifier
                     .width(lebarTab)
@@ -1561,7 +1834,6 @@ private fun MenuKacaBawah(
                     .background(pillFillBrush)
                     .border(1.dp, pillBorderBrush, CircleShape)
             ) {
-                // Kilau cahaya halus di tepi atas kaca (efek pantulan iOS)
                 Box(
                     Modifier
                         .align(Alignment.TopCenter)
@@ -1572,7 +1844,6 @@ private fun MenuKacaBawah(
                 )
             }
 
-            // Label tab Beranda, Target, Riwayat, Setelan
             Row(Modifier.fillMaxSize()) {
                 DaftarMenu.forEachIndexed { index, nama ->
                     val interaksi = remember { MutableInteractionSource() }

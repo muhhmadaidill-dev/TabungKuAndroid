@@ -27,6 +27,16 @@ class PengingatReceiver : BroadcastReceiver() {
         // Jadwalkan ulang untuk hari berikutnya
         jadwalkanPengingat(context, pengaturan)
 
+        // Cek apakah hari ini termasuk hari pengingat yang dipilih
+        val hariIni = Calendar.getInstance().get(Calendar.DAY_OF_WEEK)
+        if (pengaturan.pengingatHari.isNotEmpty() && hariIni !in pengaturan.pengingatHari) return
+
+        // Cek opsi pintar: ingatkan hanya jika hari ini belum nabung
+        if (pengaturan.pengingatHanyaJikaBelumNabung) {
+            val (riwayat, _) = muatData(prefs)
+            if (sudahNabungHariIni(riwayat)) return
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val izin = ContextCompat.checkSelfPermission(
                 context,
