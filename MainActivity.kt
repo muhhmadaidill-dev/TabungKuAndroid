@@ -2,6 +2,7 @@
 package id.tabungku.app
 
 import android.os.Bundle
+import android.content.Context
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -12,6 +13,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -21,47 +24,114 @@ data class Transaksi(
 )
 
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        setContent {
-            var saldo by remember { mutableLongStateOf(0L) }
-            var riwayat by remember {
-                mutableStateOf(listOf<Transaksi>())
+        val prefs = getSharedPreferences(
+            "tabungku_data",
+            Context.MODE_PRIVATE
+        )
+
+        var saldoAwal = prefs.getLong("saldo", 0L)
+
+        val riwayatAwal = mutableListOf<Transaksi>()
+
+        try {
+            val array = JSONArray(
+                prefs.getString("riwayat", "[]")
+            )
+
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+
+                riwayatAwal.add(
+                    Transaksi(
+                        item.getString("judul"),
+                        item.getLong("jumlah")
+                    )
+                )
             }
-            var nominal by remember { mutableStateOf("") }
-            var dialog by remember { mutableStateOf(false) }
-            var jenis by remember { mutableStateOf("Tambah") }
-            var pesan by remember { mutableStateOf("") }
+        } catch (_: Exception) {
+            // Data riwayat tidak terbaca.
+        }
+
+        setContent {
+            var saldo by remember {
+                mutableLongStateOf(saldoAwal)
+            }
+
+            var riwayat by remember {
+                mutableStateOf(riwayatAwal.toList())
+            }
+
+            var nominal by remember {
+                mutableStateOf("")
+            }
+
+            var dialog by remember {
+                mutableStateOf(false)
+            }
+
+            var jenis by remember {
+                mutableStateOf("Tambah")
+            }
+
+            var pesan by remember {
+                mutableStateOf("")
+            }
 
             val rupiah = NumberFormat.getCurrencyInstance(
                 Locale("in", "ID")
             )
 
+            fun simpanData(
+                saldoBaru: Long,
+                daftar: List<Transaksi>
+            ) {
+                val array = JSONArray()
+
+                daftar.forEach { transaksi ->
+                    val item = JSONObject()
+                    item.put("judul", transaksi.judul)
+                    item.put("jumlah", transaksi.jumlah)
+                    array.put(item)
+                }
+
+                prefs.edit()
+                    .putLong("saldo", saldoBaru)
+                    .putString("riwayat", array.toString())
+                    .apply()
+            }
+
             MaterialTheme {
                 Scaffold { padding ->
+
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(padding)
                             .padding(20.dp)
                     ) {
+
                         Text(
-                            "TabungKu",
+                            text = "TabungKu",
                             style = MaterialTheme.typography.headlineLarge
                         )
 
-                        Spacer(Modifier.height(16.dp))
+                        Spacer(Modifier.height(20.dp))
 
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(20.dp)
                         ) {
                             Column(
-                                modifier = Modifier.padding(22.dp)
+                                modifier = Modifier.padding(24.dp)
                             ) {
                                 Text("Total Saldo")
-                                Spacer(Modifier.height(8.dp))
+
+                                Spacer(Modifier.height(10.dp))
+
                                 Text(
                                     rupiah.format(saldo),
                                     style = MaterialTheme.typography.headlineMedium
@@ -80,7 +150,7 @@ class MainActivity : ComponentActivity() {
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("＋ Tambah Tabungan")
+                            Text("Tambah Tabungan")
                         }
 
                         OutlinedButton(
@@ -92,10 +162,10 @@ class MainActivity : ComponentActivity() {
                             },
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("− Ambil Tabungan")
+                            Text("Ambil Tabungan")
                         }
 
-                        Spacer(Modifier.height(24.dp))
+                        Spacer(Modifier.height(25.dp))
 
                         Text(
                             "Riwayat Transaksi",
@@ -108,15 +178,21 @@ class MainActivity : ComponentActivity() {
                             Text("Belum ada transaksi.")
                         } else {
                             LazyColumn {
-                                items(riwayat) { item ->
+                                items(riwayat) { transaksi ->
+
                                     ListItem(
                                         headlineContent = {
-                                            Text(item.judul)
+                                            Text(transaksi.judul)
                                         },
                                         supportingContent = {
-                                            Text(rupiah.format(item.jumlah))
+                                            Text(
+                                                rupiah.format(
+                                                    transaksi.jumlah
+                                                )
+                                            )
                                         }
                                     )
+
                                     HorizontalDivider()
                                 }
                             }
@@ -129,16 +205,18 @@ class MainActivity : ComponentActivity() {
                         onDismissRequest = {
                             dialog = false
                         },
+
                         title = {
                             Text("$jenis Tabungan")
                         },
+
                         text = {
                             Column {
                                 OutlinedTextField(
                                     value = nominal,
                                     onValueChange = {
-                                        nominal = it.filter { c ->
-                                            c.isDigit()
+                                        nominal = it.filter { karakter ->
+                                            karakter.isDigit()
                                         }
                                     },
                                     label = {
@@ -151,36 +229,55 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         },
+
                         confirmButton = {
                             TextButton(
                                 onClick = {
                                     val angka = nominal.toLongOrNull()
 
-                                    if (angka == null || angka <= 0) {
-                                        pesan = "Masukkan nominal yang benar."
-                                    } else if (
-                                        jenis == "Ambil" && angka > saldo
-                                    ) {
-                                        pesan = "Saldo tidak mencukupi."
-                                    } else {
-                                        if (jenis == "Tambah") {
-                                            saldo += angka
-                                        } else {
-                                            saldo -= angka
+                                    when {
+                                        angka == null || angka <= 0 -> {
+                                            pesan = "Nominal tidak valid."
                                         }
 
-                                        riwayat = listOf(
-                                            Transaksi(jenis, angka)
-                                        ) + riwayat
+                                        jenis == "Ambil" && angka > saldo -> {
+                                            pesan = "Saldo tidak mencukupi."
+                                        }
 
-                                        dialog = false
-                                        pesan = ""
+                                        jenis == "Tambah" &&
+                                            saldo > Long.MAX_VALUE - angka -> {
+                                            pesan = "Saldo melebihi batas."
+                                        }
+
+                                        else -> {
+                                            val saldoBaru =
+                                                if (jenis == "Tambah") {
+                                                    saldo + angka
+                                                } else {
+                                                    saldo - angka
+                                                }
+
+                                            val daftarBaru = listOf(
+                                                Transaksi(jenis, angka)
+                                            ) + riwayat
+
+                                            simpanData(
+                                                saldoBaru,
+                                                daftarBaru
+                                            )
+
+                                            saldo = saldoBaru
+                                            riwayat = daftarBaru
+                                            dialog = false
+                                            pesan = ""
+                                        }
                                     }
                                 }
                             ) {
                                 Text("Simpan")
                             }
                         },
+
                         dismissButton = {
                             TextButton(
                                 onClick = {
