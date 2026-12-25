@@ -40,7 +40,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,6 +80,20 @@ private fun Modifier.efekScroll(daftar: LazyListState, kunci: Any) = graphicsLay
     scaleX = skala
     scaleY = skala
     alpha = (1f - keluar) * (0.4f + 0.6f * masuk)
+}
+
+// Menampilkan titik ribuan saat mengetik: 3000000 -> 3.000.000
+private val TitikRibuan = VisualTransformation { teks ->
+    val angka = teks.text
+    val hasil = angka.reversed().chunked(3).joinToString(".").reversed()
+    val posisi = object : OffsetMapping {
+        override fun originalToTransformed(offset: Int): Int =
+            offset + (1 until offset).count { (angka.length - it) % 3 == 0 }
+
+        override fun transformedToOriginal(offset: Int): Int =
+            offset - hasil.take(offset).count { it == '.' }
+    }
+    TransformedText(AnnotatedString(hasil), posisi)
 }
 
 class MainActivity : ComponentActivity() {
@@ -287,7 +305,9 @@ class MainActivity : ComponentActivity() {
                             Column {
                                 OutlinedTextField(
                                     value = nominal,
-                                    onValueChange = { nominal = it.filter { c -> c.isDigit() } },
+                                    onValueChange = { nominal = it.filter { c -> c.isDigit() }.take(15) },
+                                    visualTransformation = TitikRibuan,
+                                    prefix = { Text("Rp ") },
                                     label = { Text("Nominal Rupiah") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     singleLine = true
