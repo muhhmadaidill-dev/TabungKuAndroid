@@ -32,8 +32,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -162,16 +160,23 @@ class MainActivity : ComponentActivity() {
                 ) {
                     // Gelembung cahaya yang bergerak pelan
                     val gerak = rememberInfiniteTransition(label = "gerak")
-                    val geser by gerak.animateFloat(
+                    val geserState = gerak.animateFloat(
                         initialValue = 0f,
                         targetValue = 60f,
                         animationSpec = infiniteRepeatable(tween(5000), RepeatMode.Reverse),
                         label = "geser"
                     )
-                    Box(Modifier.offset((180 - geser).dp, (60 + geser).dp).size(220.dp)
-                        .blur(40.dp, BlurredEdgeTreatment.Unbounded).clip(CircleShape).background(Color(0x66FBBF24)))
-                    Box(Modifier.offset((geser - 90).dp, (360 - geser).dp).size(260.dp)
-                        .blur(50.dp, BlurredEdgeTreatment.Unbounded).clip(CircleShape).background(Color(0x5534D399)))
+                    // graphicsLayer: hanya posisi yang berubah, layar tidak disusun ulang
+                    Box(
+                        Modifier.offset(160.dp, 40.dp).size(300.dp)
+                            .graphicsLayer { translationX = -geserState.value * density; translationY = geserState.value * density }
+                            .background(Brush.radialGradient(listOf(Color(0x66FBBF24), Color.Transparent)))
+                    )
+                    Box(
+                        Modifier.offset((-120).dp, 340.dp).size(360.dp)
+                            .graphicsLayer { translationX = geserState.value * density; translationY = -geserState.value * density }
+                            .background(Brush.radialGradient(listOf(Color(0x5534D399), Color.Transparent)))
+                    )
 
                     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
                         AnimatedContent(
