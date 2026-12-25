@@ -9,7 +9,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -20,6 +19,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -46,6 +46,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +57,8 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // Warna tema: ubah di sini kalau mau ganti
 private val Latar = listOf(Color(0xFF042F2E), Color(0xFF065F46), Color(0xFF0F766E))
@@ -69,6 +74,29 @@ private val KacaBorderColor = Color(0x40FFFFFF)
 private val KacaBentukDefault = RoundedCornerShape(24.dp)
 private val GelembungEmasBrush = Brush.radialGradient(listOf(Color(0x55FBBF24), Color.Transparent))
 private val GelembungHijauBrush = Brush.radialGradient(listOf(Color(0x4434D399), Color.Transparent))
+
+// Cache brush khusus menu kaca bawah bergaya iOS Liquid Glass
+private val DaftarMenu = listOf("Beranda", "Target", "Riwayat")
+private val MenuKacaDasarBrush = Brush.verticalGradient(
+    listOf(Color(0x88042F2E), Color(0x66064E3B))
+)
+private val MenuKacaOverlayBrush = Brush.linearGradient(
+    listOf(Color(0x36FFFFFF), Color(0x0DFFFFFF), Color(0x24FFFFFF))
+)
+private val MenuKacaBorderBrush = Brush.linearGradient(
+    listOf(Color(0x8CFFFFFF), Color(0x26FFFFFF), Color(0x4DFFFFFF))
+)
+private val PillKacaFillBrush = Brush.verticalGradient(
+    listOf(Color(0x5CFFFFFF), Color(0x26FFFFFF), Color(0x3DFBBF24))
+)
+private val PillKacaBorderBrush = Brush.linearGradient(
+    listOf(Color(0xEBFFFFFF), Color(0x40FFFFFF), Color(0x99FBBF24))
+)
+private val PillKacaKilauBrush = Brush.horizontalGradient(
+    listOf(Color.Transparent, Color(0xAAFFFFFF), Color.Transparent)
+)
+private val WarnaTeksMenuMati = Color(0xB8FFFFFF)
+private val WarnaTeksMenuAktif = Color(0xFFFEF3C7)
 
 // Efek kaca: putih transparan + garis tepi tipis (tanpa alokasi Brush ulang)
 private fun Modifier.kaca(bentuk: Shape = KacaBentukDefault) = this
@@ -609,33 +637,12 @@ class MainActivity : ComponentActivity() {
                                 JudulKaca(judulKecil, rupiah(saldo))
                             }
 
-                        // Menu bawah melayang
-                        Row(
-                            Modifier.fillMaxWidth().padding(bottom = 12.dp).kaca(CircleShape).padding(6.dp)
-                        ) {
-                            listOf("Beranda", "Target", "Riwayat").forEach { nama ->
-                                val aktif = halaman == nama
-                                val warna by animateColorAsState(
-                                    if (aktif) Emas else Color.Transparent, tween(150), label = "menu"
-                                )
-                                Box(
-                                    Modifier
-                                        .weight(1f)
-                                        .clip(CircleShape)
-                                        .background(warna)
-                                        .clickable { halaman = nama }
-                                        .padding(vertical = 14.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        nama,
-                                        color = if (aktif) Latar[0] else Color.White,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp
-                                    )
-                                }
-                            }
-                        }
+                        // Menu bawah melayang bergaya iOS Liquid Glass
+                        MenuKacaBawah(
+                            halaman = halaman,
+                            onPilih = { halaman = it },
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                        )
                     }
 
                     SnackbarHost(
@@ -931,6 +938,158 @@ private fun JudulKaca(tampil: Boolean, saldo: String) {
         ) {
             Text("TabungKu", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             Text(saldo, color = Emas, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+// Menu bawah melayang dengan indikator kaca geser bergaya iOS (tap & drag)
+@Composable
+private fun MenuKacaBawah(
+    halaman: String,
+    onPilih: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val indeksAktif = remember(halaman) {
+        DaftarMenu.indexOf(halaman).coerceAtLeast(0)
+    }
+    val posisiPill = remember { Animatable(indeksAktif.toFloat()) }
+    var sedangGeser by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val halamanTerbaru by rememberUpdatedState(halaman)
+    val indeksTerbaru by rememberUpdatedState(indeksAktif)
+
+    val skalaTekan by animateFloatAsState(
+        targetValue = if (sedangGeser) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 500f),
+        label = "skala_pill"
+    )
+
+    LaunchedEffect(indeksAktif, sedangGeser) {
+        if (!sedangGeser) {
+            posisiPill.animateTo(
+                targetValue = indeksAktif.toFloat(),
+                animationSpec = spring(dampingRatio = 0.72f, stiffness = 360f)
+            )
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(MenuKacaDasarBrush)
+            .background(MenuKacaOverlayBrush)
+            .border(1.dp, MenuKacaBorderBrush, CircleShape)
+            .padding(6.dp)
+    ) {
+        val lebarTab = maxWidth / DaftarMenu.size
+        val lebarTabPx = with(density) { lebarTab.toPx() }.coerceAtLeast(1f)
+        val batasMax = (DaftarMenu.size - 1).toFloat()
+
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .pointerInput(lebarTabPx) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { sedangGeser = true },
+                        onDragEnd = {
+                            sedangGeser = false
+                            val targetIndeks = posisiPill.value.roundToInt().coerceIn(0, DaftarMenu.lastIndex)
+                            val targetNama = DaftarMenu[targetIndeks]
+                            if (targetNama != halamanTerbaru) {
+                                onPilih(targetNama)
+                            } else {
+                                scope.launch {
+                                    posisiPill.animateTo(
+                                        targetIndeks.toFloat(),
+                                        spring(dampingRatio = 0.72f, stiffness = 360f)
+                                    )
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            sedangGeser = false
+                            scope.launch {
+                                posisiPill.animateTo(
+                                    indeksTerbaru.toFloat(),
+                                    spring(dampingRatio = 0.72f, stiffness = 360f)
+                                )
+                            }
+                        },
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            val baru = (posisiPill.value + dragAmount / lebarTabPx)
+                                .coerceIn(-0.10f, batasMax + 0.10f)
+                            scope.launch { posisiPill.snapTo(baru) }
+                        }
+                    )
+                }
+        ) {
+            // Indikator pill kaca yang meluncur halus antar tab (GPU-only graphicsLayer)
+            Box(
+                Modifier
+                    .width(lebarTab)
+                    .fillMaxHeight()
+                    .graphicsLayer {
+                        val pos = posisiPill.value
+                        val jarakDariTarget = abs(pos - indeksAktif.toFloat()).coerceIn(0f, 1f)
+                        val efekRegang = if (sedangGeser) 0f else jarakDariTarget * 0.08f
+                        translationX = pos * lebarTabPx
+                        scaleX = skalaTekan + efekRegang
+                        scaleY = if (sedangGeser) 1.08f else 1f - (jarakDariTarget * 0.03f)
+                    }
+                    .clip(CircleShape)
+                    .background(PillKacaFillBrush)
+                    .border(1.dp, PillKacaBorderBrush, CircleShape)
+            ) {
+                // Kilau cahaya halus di tepi atas kaca (efek pantulan iOS)
+                Box(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 1.dp, start = 14.dp, end = 14.dp)
+                        .fillMaxWidth()
+                        .height(1.5.dp)
+                        .background(PillKacaKilauBrush)
+                )
+            }
+
+            // Label tab Beranda, Target, Riwayat
+            Row(Modifier.fillMaxSize()) {
+                DaftarMenu.forEachIndexed { index, nama ->
+                    val interaksi = remember { MutableInteractionSource() }
+                    val kedekatan by remember(index) {
+                        derivedStateOf { (1f - abs(posisiPill.value - index)).coerceIn(0f, 1f) }
+                    }
+                    val warnaTeks = lerp(WarnaTeksMenuMati, WarnaTeksMenuAktif, kedekatan)
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(CircleShape)
+                            .clickable(
+                                interactionSource = interaksi,
+                                indication = null
+                            ) {
+                                onPilih(nama)
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = nama,
+                            color = warnaTeks,
+                            fontWeight = if (kedekatan > 0.5f) FontWeight.Bold else FontWeight.Medium,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            modifier = Modifier.graphicsLayer {
+                                val s = 0.96f + 0.06f * kedekatan
+                                scaleX = s
+                                scaleY = s
+                            }
+                        )
+                    }
+                }
+            }
         }
     }
 }
