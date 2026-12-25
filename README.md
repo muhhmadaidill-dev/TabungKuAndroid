@@ -3,12 +3,15 @@
 Aplikasi pencatat tabungan pribadi sederhana dengan tampilan modern.
 
 ## Fitur
-- Saldo otomatis dari seluruh transaksi
-- Tambah tabungan
-- Catat penarikan (dibatasi agar tidak melebihi saldo)
-- Atur target tabungan dan lihat progres
-- Riwayat transaksi dengan tanggal dan nominal
-- Data tersimpan lokal di perangkat menggunakan SharedPreferences
+- Saldo otomatis dihitung dari seluruh transaksi
+- Tambah tabungan dan catat penarikan (dibatasi agar saldo tidak negatif)
+- Kategori & catatan di setiap transaksi (misal: Gaji, Bonus, Jajan, Darurat)
+- Edit atau hapus riwayat transaksi (saldo otomatis dihitung ulang)
+- Banyak target tabungan (misal: HP Baru, Liburan, Dana Darurat) lengkap dengan progres per target
+- Pencarian & filter riwayat berdasarkan jenis (Nabung/Ambil) dan kategori
+- Insight keuangan bulanan, grafik 7 hari terakhir, perkiraan target tercapai, dan kategori terbesar
+- Ekspor data ke CSV (Excel/Sheets), backup lengkap JSON, dan pulihkan data dari JSON
+- Data tersimpan lokal di perangkat menggunakan SharedPreferences (dengan migrasi otomatis dari versi lama)
 
 ## Cara membuka
 1. Ekstrak ZIP ini.

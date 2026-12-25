@@ -100,5 +100,26 @@ fun Insight(
         }
         Spacer(Modifier.height(14.dp))
         Text(perkiraan(riwayat, saldo, target), color = Color.White)
+
+        val perKategori = bulanIni
+            .groupBy { it.kategori.ifBlank { "Umum" } }
+            .mapValues { (_, list) -> list.sumOf { it.jumlah } }
+            .entries
+            .sortedByDescending { it.value }
+            .take(3)
+        if (perKategori.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            Text("Kategori terbesar bulan ini", color = Color(0xB3FFFFFF), fontSize = 13.sp)
+            Spacer(Modifier.height(6.dp))
+            perKategori.forEach { (nama, total) ->
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(nama, color = Color.White, fontSize = 13.sp)
+                    Text(format(total), color = Color(0xFFFBBF24), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
     }
 }

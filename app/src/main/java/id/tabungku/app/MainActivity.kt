@@ -3,8 +3,10 @@ package id.tabungku.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -16,18 +18,24 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -38,34 +46,27 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.OffsetMapping
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.NumberFormat
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
-
-data class Transaksi(val judul: String, val jumlah: Long, val waktu: Long = System.currentTimeMillis())
 
 // Warna tema: ubah di sini kalau mau ganti
 private val Latar = listOf(Color(0xFF042F2E), Color(0xFF065F46), Color(0xFF0F766E))
 private val Emas = Color(0xFFFBBF24)
 private val Pudar = Color(0xB3FFFFFF)
+private val HijauMuda = Color(0xFF6EE7B7)
+private val MerahMuda = Color(0xFFFCA5A5)
 
 // Efek kaca: putih transparan + garis tepi tipis
 private fun Modifier.kaca(bentuk: Shape = RoundedCornerShape(24.dp)) = this
     .clip(bentuk)
     .background(Brush.linearGradient(listOf(Color(0x38FFFFFF), Color(0x14FFFFFF))))
     .border(1.dp, Color(0x40FFFFFF), bentuk)
-
-private fun rupiah(angka: Long): String =
-    NumberFormat.getCurrencyInstance(Locale("in", "ID"))
-        .apply { maximumFractionDigits = 0 }
-        .format(angka)
 
 // Kartu mengecil dan memudar saat digeser keluar layar
 private fun Modifier.efekScroll(daftar: LazyListState, kunci: Any) = graphicsLayer {
@@ -80,20 +81,6 @@ private fun Modifier.efekScroll(daftar: LazyListState, kunci: Any) = graphicsLay
     alpha = (1f - keluar) * (0.4f + 0.6f * masuk)
 }
 
-// Menampilkan titik ribuan saat mengetik: 3000000 -> 3.000.000
-private val TitikRibuan = VisualTransformation { teks ->
-    val angka = teks.text
-    val hasil = angka.reversed().chunked(3).joinToString(".").reversed()
-    val posisi = object : OffsetMapping {
-        override fun originalToTransformed(offset: Int): Int =
-            offset + (1 until offset).count { (angka.length - it) % 3 == 0 }
-
-        override fun transformedToOriginal(offset: Int): Int =
-            offset - hasil.take(offset).count { it == '.' }
-    }
-    TransformedText(AnnotatedString(hasil), posisi)
-}
-
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -102,54 +89,145 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
-        val data = getSharedPreferences("tabungku", MODE_PRIVATE)
-        val saldoAwal = data.getLong("saldo", 0L)
-        val targetAwal = data.getLong("target", 0L)
-        val riwayatAwal = data.getString("riwayat", "").orEmpty()
-            .lines()
-            .mapNotNull { baris ->
-                val bagian = baris.split("|")
-                val jumlah = bagian.getOrNull(1)?.toLongOrNull()
-                if (jumlah == null) null else Transaksi(bagian[0], jumlah, bagian.getOrNull(2)?.toLongOrNull() ?: 0L)
-            }
+        val prefs = getSharedPreferences("tabungku", MODE_PRIVATE)
+        val (riwayatAwal, targetsAwal) = muatData(prefs)
 
         setContent {
-            var saldo by remember { mutableLongStateOf(saldoAwal) }
-            var target by remember { mutableLongStateOf(targetAwal) }
             var riwayat by remember { mutableStateOf(riwayatAwal) }
-            var halaman by remember { mutableStateOf("Beranda") }
-            var jenis by remember { mutableStateOf("") } // kosong = dialog tertutup
-            var nominal by remember { mutableStateOf("") }
-            var pesan by remember { mutableStateOf("") }
+            var targets by remember { mutableStateOf(targetsAwal) }
+            val saldo = remember(riwayat) { hitungSaldo(riwayat) }
+            val totalTarget = remember(targets) { targets.sumOf { it.nominal } }
+            val namaTarget = remember(targets) { targets.associate { it.id to it.nama } }
 
-            fun buka(pilihan: String) {
-                jenis = pilihan
-                nominal = ""
-                pesan = ""
+            var halaman by remember { mutableStateOf("Beranda") }
+
+            // State dialog
+            var tampilDialogTransaksi by remember { mutableStateOf(false) }
+            var jenisDialog by remember { mutableStateOf("Tambah") }
+            var transaksiEdit by remember { mutableStateOf<Transaksi?>(null) }
+            var targetDefaultId by remember { mutableStateOf<String?>(null) }
+
+            var tampilDialogTarget by remember { mutableStateOf(false) }
+            var targetEdit by remember { mutableStateOf<TargetTabungan?>(null) }
+
+            var tampilDialogBackup by remember { mutableStateOf(false) }
+
+            // State filter & pencarian Riwayat
+            var kataKunci by remember { mutableStateOf("") }
+            var filterJenis by remember { mutableStateOf("Semua") }
+            var filterKategori by remember { mutableStateOf("Semua") }
+
+            val snackbar = remember { SnackbarHostState() }
+            val scope = rememberCoroutineScope()
+
+            fun beriTahu(pesan: String) {
+                scope.launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar(pesan)
+                }
             }
 
-            fun simpan() {
-                val angka = nominal.toLongOrNull()
-                if (angka == null || angka <= 0) {
-                    pesan = "Masukkan nominal yang benar."
-                    return
+            fun simpanSemua(riwayatBaru: List<Transaksi>, targetsBaru: List<TargetTabungan>) {
+                riwayat = riwayatBaru
+                targets = targetsBaru
+                simpanData(prefs, riwayatBaru, targetsBaru)
+            }
+
+            fun bukaTambahTransaksi(jenis: String, targetId: String? = null) {
+                transaksiEdit = null
+                jenisDialog = jenis
+                targetDefaultId = targetId
+                tampilDialogTransaksi = true
+            }
+
+            fun bukaEditTransaksi(item: Transaksi) {
+                transaksiEdit = item
+                jenisDialog = item.judul
+                targetDefaultId = item.targetId
+                tampilDialogTransaksi = true
+            }
+
+            fun bukaTambahTarget() {
+                targetEdit = null
+                tampilDialogTarget = true
+            }
+
+            fun bukaEditTarget(target: TargetTabungan) {
+                targetEdit = target
+                tampilDialogTarget = true
+            }
+
+            // Storage Access Framework untuk ekspor/cadangkan CSV & JSON
+            val eksporCsvLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("text/csv")
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                runCatching {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(eksporCsv(riwayat, targets).toByteArray(Charsets.UTF_8))
+                    } ?: error("Gagal membuka file.")
+                }.onSuccess {
+                    beriTahu("Berhasil mengekspor data ke CSV.")
+                }.onFailure {
+                    beriTahu("Gagal mengekspor CSV: ${it.message}")
                 }
-                if (jenis == "Ambil" && angka > saldo) {
-                    pesan = "Saldo tidak mencukupi."
-                    return
+            }
+
+            val eksporJsonLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("application/json")
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                runCatching {
+                    contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(eksporJson(riwayat, targets).toByteArray(Charsets.UTF_8))
+                    } ?: error("Gagal membuka file.")
+                }.onSuccess {
+                    beriTahu("Backup JSON berhasil disimpan.")
+                }.onFailure {
+                    beriTahu("Gagal menyimpan backup: ${it.message}")
                 }
-                if (jenis == "Target") {
-                    target = angka
-                } else {
-                    saldo += if (jenis == "Ambil") -angka else angka
-                    riwayat = listOf(Transaksi(jenis, angka)) + riwayat
+            }
+
+            val imporJsonLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                runCatching {
+                    val isi = contentResolver.openInputStream(uri)?.use { input ->
+                        input.bufferedReader(Charsets.UTF_8).readText()
+                    } ?: error("Gagal membaca file.")
+                    imporJson(isi)
+                }.onSuccess { (riwayatBaru, targetsBaru) ->
+                    simpanSemua(riwayatBaru, targetsBaru)
+                    tampilDialogBackup = false
+                    beriTahu("Backup dipulihkan: ${riwayatBaru.size} transaksi, ${targetsBaru.size} target.")
+                }.onFailure {
+                    beriTahu("Gagal memulihkan backup: ${it.message}")
                 }
-                data.edit()
-                    .putLong("saldo", saldo)
-                    .putLong("target", target)
-                    .putString("riwayat", riwayat.joinToString("\n") { "${it.judul}|${it.jumlah}|${it.waktu}" })
-                    .apply()
-                jenis = ""
+            }
+
+            val daftarKategoriFilter = remember(riwayat) {
+                listOf("Semua") + (riwayat.map { it.kategori.ifBlank { "Umum" } } + KATEGORI_MASUK + KATEGORI_KELUAR).distinct()
+            }
+
+            val riwayatTerfilter = remember(riwayat, kataKunci, filterJenis, filterKategori, namaTarget) {
+                val query = kataKunci.trim().lowercase(Locale.getDefault())
+                riwayat.filter { item ->
+                    val cocokJenis = when (filterJenis) {
+                        "Nabung" -> item.judul == "Tambah"
+                        "Ambil" -> item.judul == "Ambil"
+                        else -> true
+                    }
+                    val cocokKategori = filterKategori == "Semua" ||
+                        item.kategori.equals(filterKategori, ignoreCase = true)
+                    val targetTeks = item.targetId?.let { namaTarget[it].orEmpty() }.orEmpty()
+                    val cocokCari = query.isEmpty() ||
+                        item.catatan.lowercase(Locale.getDefault()).contains(query) ||
+                        item.kategori.lowercase(Locale.getDefault()).contains(query) ||
+                        targetTeks.lowercase(Locale.getDefault()).contains(query) ||
+                        item.jumlah.toString().contains(query)
+                    cocokJenis && cocokKategori && cocokCari
+                }
             }
 
             MaterialTheme(colorScheme = darkColorScheme(primary = Emas)) {
@@ -166,15 +244,20 @@ class MainActivity : ComponentActivity() {
                         animationSpec = infiniteRepeatable(tween(5000), RepeatMode.Reverse),
                         label = "geser"
                     )
-                    // graphicsLayer: hanya posisi yang berubah, layar tidak disusun ulang
                     Box(
                         Modifier.offset(160.dp, 40.dp).size(300.dp)
-                            .graphicsLayer { translationX = -geserState.value * density; translationY = geserState.value * density }
+                            .graphicsLayer {
+                                translationX = -geserState.value * density
+                                translationY = geserState.value * density
+                            }
                             .background(Brush.radialGradient(listOf(Color(0x66FBBF24), Color.Transparent)))
                     )
                     Box(
                         Modifier.offset((-120).dp, 340.dp).size(360.dp)
-                            .graphicsLayer { translationX = geserState.value * density; translationY = -geserState.value * density }
+                            .graphicsLayer {
+                                translationX = geserState.value * density
+                                translationY = -geserState.value * density
+                            }
                             .background(Brush.radialGradient(listOf(Color(0x5534D399), Color.Transparent)))
                     )
 
@@ -188,104 +271,317 @@ class MainActivity : ComponentActivity() {
                             },
                             label = "halaman"
                         ) { layar ->
-                        val daftar = rememberLazyListState()
-                        val judulKecil by remember {
-                            derivedStateOf { daftar.firstVisibleItemIndex > 0 }
-                        }
-                        Box(Modifier.fillMaxSize()) {
-                        LazyColumn(
-                            state = daftar,
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            contentPadding = PaddingValues(vertical = 16.dp)
-                        ) {
-                            item(key = "judul") {
-                                Column(Modifier.efekScroll(daftar, "judul")) {
-                                    Text("Halo 👋", color = Pudar)
-                                    Text("TabungKu", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                                    Text("BY MUHAMMAD AIDIL", color = Emas, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                                }
+                            val daftar = rememberLazyListState()
+                            val judulKecil by remember {
+                                derivedStateOf { daftar.firstVisibleItemIndex > 0 }
                             }
-
-                            if (layar == "Beranda") {
-                                item(key = "saldo") {
-                                    val progres = if (target > 0) (saldo.toFloat() / target).coerceIn(0f, 1f) else 0f
-                                    val progresHalus by animateFloatAsState(
-                                        progres, spring(stiffness = Spring.StiffnessLow), label = "progres"
-                                    )
-                                    Column(Modifier.efekScroll(daftar, "saldo").fillMaxWidth().kaca().padding(22.dp)) {
-                                        Text("Total Tabungan", color = Pudar)
-                                        AnimatedContent(
-                                            targetState = saldo,
-                                            transitionSpec = {
-                                                (slideInVertically { it } + fadeIn()) togetherWith
-                                                    (slideOutVertically { -it } + fadeOut())
-                                            },
-                                            label = "saldo"
-                                        ) { nilai ->
-                                            Text(rupiah(nilai), color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
-                                        }
-                                        Spacer(Modifier.height(16.dp))
-                                        Bilah(progresHalus.coerceIn(0f, 1f))
-                                        Spacer(Modifier.height(8.dp))
-                                        Text(
-                                            if (target > 0) "${(progres * 100).toInt()}% dari ${rupiah(target)}"
-                                            else "Belum ada target",
-                                            color = Pudar
-                                        )
-                                    }
-                                }
-                                item(key = "tombol") {
-                                    Row(Modifier.efekScroll(daftar, "tombol").fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                                        Tombol("＋", "Nabung") { buka("Tambah") }
-                                        Tombol("−", "Ambil") { buka("Ambil") }
-                                        Tombol("◎", "Target") { buka("Target") }
-                                    }
-                                }
-                                item(key = "insight") {
-                                    Insight(riwayat, saldo, target, ::rupiah,
-                                        Modifier.efekScroll(daftar, "insight").fillMaxWidth().kaca().padding(22.dp))
-                                }
-                            }
-
-                            item {
-                                Text("Riwayat", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            }
-                            if (riwayat.isEmpty()) {
-                                item { Text("Belum ada transaksi.", color = Pudar) }
-                            }
-                            itemsIndexed(
-                                if (layar == "Beranda") riwayat.take(3) else riwayat,
-                                key = { i, _ -> "t${riwayat.size - i}" }
-                            ) { i, item ->
-                                val kunci = "t${riwayat.size - i}"
-                                val masuk = item.judul == "Tambah"
-                                Row(
-                                    Modifier.animateItem().efekScroll(daftar, kunci).fillMaxWidth().kaca().padding(18.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                            Box(Modifier.fillMaxSize()) {
+                                LazyColumn(
+                                    state = daftar,
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                                    contentPadding = PaddingValues(vertical = 16.dp)
                                 ) {
-                                    Text(
-                                        if (masuk) "Nabung" else "Ambil",
-                                        color = Color.White,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        (if (masuk) "+ " else "− ") + rupiah(item.jumlah),
-                                        color = if (masuk) Color(0xFF6EE7B7) else Color(0xFFFCA5A5),
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    item(key = "judul") {
+                                        Column(Modifier.efekScroll(daftar, "judul")) {
+                                            Text("Halo 👋", color = Pudar)
+                                            Text("TabungKu", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                                            Text("BY MUHAMMAD AIDIL", color = Emas, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                                        }
+                                    }
+
+                                    when (layar) {
+                                        "Beranda" -> {
+                                            item(key = "saldo") {
+                                                val progres = if (totalTarget > 0) (saldo.toFloat() / totalTarget).coerceIn(0f, 1f) else 0f
+                                                val progresHalus by animateFloatAsState(
+                                                    progres, spring(stiffness = Spring.StiffnessLow), label = "progres"
+                                                )
+                                                Column(Modifier.efekScroll(daftar, "saldo").fillMaxWidth().kaca().padding(22.dp)) {
+                                                    Text("Total Tabungan", color = Pudar)
+                                                    AnimatedContent(
+                                                        targetState = saldo,
+                                                        transitionSpec = {
+                                                            (slideInVertically { it } + fadeIn()) togetherWith
+                                                                (slideOutVertically { -it } + fadeOut())
+                                                        },
+                                                        label = "saldo"
+                                                    ) { nilai ->
+                                                        Text(rupiah(nilai), color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                                                    }
+                                                    Spacer(Modifier.height(16.dp))
+                                                    Bilah(progresHalus.coerceIn(0f, 1f))
+                                                    Spacer(Modifier.height(8.dp))
+                                                    Text(
+                                                        if (totalTarget > 0) {
+                                                            val label = if (targets.size > 1) "${targets.size} target" else targets.first().nama
+                                                            "${(progres * 100).toInt()}% dari ${rupiah(totalTarget)} ($label)"
+                                                        } else {
+                                                            "Belum ada target"
+                                                        },
+                                                        color = Pudar,
+                                                        fontSize = 13.sp
+                                                    )
+                                                }
+                                            }
+
+                                            item(key = "tombol") {
+                                                Row(
+                                                    Modifier.efekScroll(daftar, "tombol").fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                                ) {
+                                                    Tombol("＋", "Nabung") { bukaTambahTransaksi("Tambah") }
+                                                    Tombol("−", "Ambil") { bukaTambahTransaksi("Ambil") }
+                                                    Tombol("◎", "Target") { bukaTambahTarget() }
+                                                }
+                                            }
+
+                                            if (targets.isNotEmpty()) {
+                                                item(key = "ringkas_target_judul") {
+                                                    Row(
+                                                        Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text("Target Aktif", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                                        Text(
+                                                            "Lihat semua",
+                                                            color = Emas,
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            modifier = Modifier.clickable { halaman = "Target" }
+                                                        )
+                                                    }
+                                                }
+                                                items(targets.take(2), key = { "bt_${it.id}" }) { t ->
+                                                    val terkumpul = terkumpulUntukTarget(riwayat, t.id)
+                                                    KartuTarget(
+                                                        target = t,
+                                                        terkumpul = terkumpul,
+                                                        modifier = Modifier.animateItem().efekScroll(daftar, "bt_${t.id}"),
+                                                        onEdit = { bukaEditTarget(t) },
+                                                        onNabung = { bukaTambahTransaksi("Tambah", t.id) }
+                                                    )
+                                                }
+                                            }
+
+                                            item(key = "insight") {
+                                                Insight(
+                                                    riwayat = riwayat,
+                                                    saldo = saldo,
+                                                    target = totalTarget,
+                                                    format = ::rupiah,
+                                                    modifier = Modifier.efekScroll(daftar, "insight").fillMaxWidth().kaca().padding(22.dp)
+                                                )
+                                            }
+
+                                            item(key = "judul_riwayat_beranda") {
+                                                Row(
+                                                    Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text("Riwayat Terbaru", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                                    if (riwayat.size > 3) {
+                                                        Text(
+                                                            "Semua",
+                                                            color = Emas,
+                                                            fontSize = 13.sp,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            modifier = Modifier.clickable { halaman = "Riwayat" }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (riwayat.isEmpty()) {
+                                                item(key = "kosong_beranda") { Text("Belum ada transaksi.", color = Pudar) }
+                                            } else {
+                                                items(riwayat.take(3), key = { "br_${it.id}" }) { item ->
+                                                    KartuTransaksi(
+                                                        item = item,
+                                                        namaTarget = item.targetId?.let { namaTarget[it] },
+                                                        modifier = Modifier.animateItem().efekScroll(daftar, "br_${item.id}"),
+                                                        onClick = { bukaEditTransaksi(item) }
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        "Target" -> {
+                                            item(key = "target_header") {
+                                                Row(
+                                                    Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text("Target Tabungan", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                                    Button(
+                                                        onClick = { bukaTambahTarget() },
+                                                        colors = ButtonDefaults.buttonColors(containerColor = Emas, contentColor = Latar[0]),
+                                                        shape = CircleShape,
+                                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                                    ) {
+                                                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text("Baru", fontWeight = FontWeight.Bold)
+                                                    }
+                                                }
+                                            }
+
+                                            item(key = "target_ringkasan") {
+                                                val progres = if (totalTarget > 0) (saldo.toFloat() / totalTarget).coerceIn(0f, 1f) else 0f
+                                                Column(Modifier.fillMaxWidth().kaca().padding(20.dp)) {
+                                                    Text("Total Semua Target", color = Pudar, fontSize = 13.sp)
+                                                    Text(rupiah(totalTarget), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                                                    Spacer(Modifier.height(10.dp))
+                                                    Bilah(progres)
+                                                    Spacer(Modifier.height(8.dp))
+                                                    Text(
+                                                        "Saldo total: ${rupiah(saldo)} (${(progres * 100).toInt()}%)",
+                                                        color = Pudar,
+                                                        fontSize = 13.sp
+                                                    )
+                                                }
+                                            }
+
+                                            if (targets.isEmpty()) {
+                                                item(key = "target_kosong") {
+                                                    Column(
+                                                        Modifier.fillMaxWidth().kaca().padding(22.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally
+                                                    ) {
+                                                        Text("Belum ada target tabungan.", color = Color.White, fontWeight = FontWeight.SemiBold)
+                                                        Spacer(Modifier.height(6.dp))
+                                                        Text(
+                                                            "Tambahkan target seperti HP Baru, Liburan, atau Dana Darurat.",
+                                                            color = Pudar,
+                                                            fontSize = 13.sp
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                items(targets, key = { "tg_${it.id}" }) { t ->
+                                                    val terkumpul = terkumpulUntukTarget(riwayat, t.id)
+                                                    KartuTarget(
+                                                        target = t,
+                                                        terkumpul = terkumpul,
+                                                        modifier = Modifier.animateItem().efekScroll(daftar, "tg_${t.id}"),
+                                                        onEdit = { bukaEditTarget(t) },
+                                                        onNabung = { bukaTambahTransaksi("Tambah", t.id) }
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        "Riwayat" -> {
+                                            item(key = "riwayat_header") {
+                                                Row(
+                                                    Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text("Riwayat Transaksi", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                                    FilledTonalIconButton(
+                                                        onClick = { tampilDialogBackup = true },
+                                                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                                            containerColor = Color(0x33FFFFFF),
+                                                            contentColor = Emas
+                                                        )
+                                                    ) {
+                                                        Icon(Icons.Rounded.Download, contentDescription = "Ekspor & Backup")
+                                                    }
+                                                }
+                                            }
+
+                                            item(key = "riwayat_cari") {
+                                                OutlinedTextField(
+                                                    value = kataKunci,
+                                                    onValueChange = { kataKunci = it },
+                                                    placeholder = { Text("Cari catatan, kategori, target...", color = Pudar) },
+                                                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = Pudar) },
+                                                    trailingIcon = {
+                                                        if (kataKunci.isNotEmpty()) {
+                                                            IconButton(onClick = { kataKunci = "" }) {
+                                                                Icon(Icons.Rounded.Close, contentDescription = "Bersihkan", tint = Pudar)
+                                                            }
+                                                        }
+                                                    },
+                                                    singleLine = true,
+                                                    shape = RoundedCornerShape(18.dp),
+                                                    colors = OutlinedTextFieldDefaults.colors(
+                                                        focusedBorderColor = Emas,
+                                                        unfocusedBorderColor = Color(0x40FFFFFF),
+                                                        focusedTextColor = Color.White,
+                                                        unfocusedTextColor = Color.White
+                                                    ),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+
+                                            item(key = "riwayat_filter") {
+                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Row(
+                                                        Modifier.horizontalScroll(rememberScrollState()),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        listOf("Semua", "Nabung", "Ambil").forEach { opsi ->
+                                                            FilterChip(
+                                                                selected = filterJenis == opsi,
+                                                                onClick = { filterJenis = opsi },
+                                                                label = { Text(opsi) }
+                                                            )
+                                                        }
+                                                    }
+                                                    Row(
+                                                        Modifier.horizontalScroll(rememberScrollState()),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                    ) {
+                                                        daftarKategoriFilter.forEach { kat ->
+                                                            FilterChip(
+                                                                selected = filterKategori == kat,
+                                                                onClick = { filterKategori = kat },
+                                                                label = { Text(kat) }
+                                                            )
+                                                        }
+                                                    }
+                                                    val totalFilter = hitungSaldo(riwayatTerfilter)
+                                                    Text(
+                                                        "${riwayatTerfilter.size} transaksi • Bersih: ${rupiah(totalFilter)}",
+                                                        color = Pudar,
+                                                        fontSize = 12.sp
+                                                    )
+                                                }
+                                            }
+
+                                            if (riwayatTerfilter.isEmpty()) {
+                                                item(key = "riwayat_kosong") {
+                                                    Text(
+                                                        if (riwayat.isEmpty()) "Belum ada transaksi." else "Tidak ada transaksi yang cocok dengan filter.",
+                                                        color = Pudar
+                                                    )
+                                                }
+                                            } else {
+                                                items(riwayatTerfilter, key = { "rw_${it.id}" }) { item ->
+                                                    KartuTransaksi(
+                                                        item = item,
+                                                        namaTarget = item.targetId?.let { namaTarget[it] },
+                                                        modifier = Modifier.animateItem().efekScroll(daftar, "rw_${item.id}"),
+                                                        onClick = { bukaEditTransaksi(item) }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
+                                JudulKaca(judulKecil, rupiah(saldo))
                             }
-                        }
-                        JudulKaca(judulKecil, rupiah(saldo))
-                        }
                         }
 
                         // Menu bawah melayang
                         Row(
                             Modifier.fillMaxWidth().padding(bottom = 12.dp).kaca(CircleShape).padding(6.dp)
                         ) {
-                            listOf("Beranda", "Riwayat").forEach { nama ->
+                            listOf("Beranda", "Target", "Riwayat").forEach { nama ->
                                 val aktif = halaman == nama
                                 val warna by animateColorAsState(
                                     if (aktif) Emas else Color.Transparent, tween(300), label = "menu"
@@ -299,38 +595,248 @@ class MainActivity : ComponentActivity() {
                                         .padding(vertical = 14.dp),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(nama, color = if (aktif) Latar[0] else Color.White, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        nama,
+                                        color = if (aktif) Latar[0] else Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp
+                                    )
                                 }
                             }
                         }
                     }
+
+                    SnackbarHost(
+                        hostState = snackbar,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .safeDrawingPadding()
+                            .padding(bottom = 76.dp, start = 20.dp, end = 20.dp)
+                    )
                 }
 
-                if (jenis.isNotEmpty()) {
-                    AlertDialog(
-                        onDismissRequest = { jenis = "" },
-                        title = { Text(if (jenis == "Target") "Atur Target" else "$jenis Tabungan") },
-                        text = {
-                            Column {
-                                OutlinedTextField(
-                                    value = nominal,
-                                    onValueChange = { nominal = it.filter { c -> c.isDigit() }.take(15) },
-                                    visualTransformation = TitikRibuan,
-                                    prefix = { Text("Rp ") },
-                                    label = { Text("Nominal Rupiah") },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    singleLine = true
-                                )
-                                if (pesan.isNotEmpty()) Text(pesan)
+                if (tampilDialogTransaksi) {
+                    DialogTransaksi(
+                        jenisAwal = jenisDialog,
+                        transaksiEdit = transaksiEdit,
+                        targetDefaultId = targetDefaultId,
+                        targets = targets,
+                        saldoSaatIni = saldo,
+                        onSimpan = { jenis, nominal, kategori, catatan, targetId ->
+                            val edit = transaksiEdit
+                            val riwayatBaru = if (edit == null) {
+                                listOf(
+                                    Transaksi(
+                                        judul = jenis,
+                                        jumlah = nominal,
+                                        kategori = kategori,
+                                        catatan = catatan,
+                                        targetId = targetId
+                                    )
+                                ) + riwayat
+                            } else {
+                                riwayat.map {
+                                    if (it.id == edit.id) {
+                                        it.copy(
+                                            judul = jenis,
+                                            jumlah = nominal,
+                                            kategori = kategori,
+                                            catatan = catatan,
+                                            targetId = targetId
+                                        )
+                                    } else it
+                                }
+                            }
+
+                            if (hitungSaldo(riwayatBaru) < 0L) {
+                                return@DialogTransaksi "Saldo tidak mencukupi untuk perubahan ini."
+                            }
+                            simpanSemua(riwayatBaru, targets)
+                            tampilDialogTransaksi = false
+                            beriTahu(if (edit == null) "Transaksi disimpan." else "Transaksi diperbarui.")
+                            null
+                        },
+                        onHapus = transaksiEdit?.let { edit ->
+                            {
+                                val riwayatBaru = riwayat.filterNot { it.id == edit.id }
+                                if (hitungSaldo(riwayatBaru) < 0L) {
+                                    beriTahu("Tidak bisa menghapus karena saldo akan menjadi negatif.")
+                                } else {
+                                    simpanSemua(riwayatBaru, targets)
+                                    beriTahu("Transaksi dihapus & saldo dihitung ulang.")
+                                }
+                                tampilDialogTransaksi = false
                             }
                         },
-                        confirmButton = { TextButton(onClick = { simpan() }) { Text("Simpan") } },
-                        dismissButton = { TextButton(onClick = { jenis = "" }) { Text("Batal") } }
+                        onTutup = { tampilDialogTransaksi = false }
+                    )
+                }
+
+                if (tampilDialogTarget) {
+                    DialogTarget(
+                        targetEdit = targetEdit,
+                        onSimpan = { nama, nominal ->
+                            val edit = targetEdit
+                            val targetsBaru = if (edit == null) {
+                                targets + TargetTabungan(nama = nama, nominal = nominal)
+                            } else {
+                                targets.map {
+                                    if (it.id == edit.id) it.copy(nama = nama, nominal = nominal) else it
+                                }
+                            }
+                            simpanSemua(riwayat, targetsBaru)
+                            tampilDialogTarget = false
+                            beriTahu(if (edit == null) "Target ditambahkan." else "Target diperbarui.")
+                        },
+                        onHapus = targetEdit?.let { edit ->
+                            {
+                                val targetsBaru = targets.filterNot { it.id == edit.id }
+                                val riwayatBaru = riwayat.map {
+                                    if (it.targetId == edit.id) it.copy(targetId = null) else it
+                                }
+                                simpanSemua(riwayatBaru, targetsBaru)
+                                tampilDialogTarget = false
+                                beriTahu("Target dihapus.")
+                            }
+                        },
+                        onTutup = { tampilDialogTarget = false }
+                    )
+                }
+
+                if (tampilDialogBackup) {
+                    val stempel = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                    DialogBackup(
+                        jumlahTransaksi = riwayat.size,
+                        jumlahTarget = targets.size,
+                        onEksporCsv = {
+                            tampilDialogBackup = false
+                            eksporCsvLauncher.launch("TabungKu_$stempel.csv")
+                        },
+                        onEksporJson = {
+                            tampilDialogBackup = false
+                            eksporJsonLauncher.launch("TabungKu_Backup_$stempel.json")
+                        },
+                        onImporJson = {
+                            imporJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                        },
+                        onTutup = { tampilDialogBackup = false }
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun KartuTransaksi(
+    item: Transaksi,
+    namaTarget: String?,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val masuk = item.judul == "Tambah"
+    Row(
+        modifier
+            .fillMaxWidth()
+            .kaca()
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    if (masuk) "Nabung" else "Ambil",
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 15.sp
+                )
+                TagKecil(item.kategori.ifBlank { "Umum" }, Color(0x33FFFFFF), Color.White)
+                if (!namaTarget.isNullOrBlank()) {
+                    TagKecil(namaTarget, Color(0x33FBBF24), Emas)
+                }
+            }
+            if (item.catatan.isNotBlank()) {
+                Text(
+                    item.catatan,
+                    color = Color(0xE6FFFFFF),
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(formatTanggal(item.waktu), color = Pudar, fontSize = 11.sp)
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            (if (masuk) "+ " else "− ") + rupiah(item.jumlah),
+            color = if (masuk) HijauMuda else MerahMuda,
+            fontWeight = FontWeight.Bold,
+            fontSize = 14.sp
+        )
+    }
+}
+
+@Composable
+private fun KartuTarget(
+    target: TargetTabungan,
+    terkumpul: Long,
+    modifier: Modifier = Modifier,
+    onEdit: () -> Unit,
+    onNabung: () -> Unit
+) {
+    val progres = (terkumpul.toFloat() / target.nominal.coerceAtLeast(1L)).coerceIn(0f, 1f)
+    Column(
+        modifier
+            .fillMaxWidth()
+            .kaca()
+            .clickable(onClick = onEdit)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(target.nama, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(
+                    "${rupiah(terkumpul)} / ${rupiah(target.nominal)}",
+                    color = Pudar,
+                    fontSize = 12.sp
+                )
+            }
+            TextButton(onClick = onNabung) {
+                Text("+ Nabung", color = Emas, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
+        Bilah(progres)
+        Text(
+            if (terkumpul >= target.nominal) "Target tercapai 🎉"
+            else "${(progres * 100).toInt()}% • Kurang ${rupiah((target.nominal - terkumpul).coerceAtLeast(0L))}",
+            color = if (terkumpul >= target.nominal) HijauMuda else Pudar,
+            fontSize = 12.sp
+        )
+    }
+}
+
+@Composable
+private fun TagKecil(teks: String, latar: Color, warnaTeks: Color) {
+    Text(
+        teks,
+        color = warnaTeks,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Medium,
+        maxLines = 1,
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(latar)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    )
 }
 
 @Composable
