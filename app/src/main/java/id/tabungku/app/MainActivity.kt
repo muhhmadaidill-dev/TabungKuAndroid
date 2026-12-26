@@ -752,7 +752,7 @@ class MainActivity : ComponentActivity() {
                                                         sembunyikanSaldo = pengaturan.sembunyikanSaldo,
                                                         aksen = aksen,
                                                         kacaBrush = kacaBrush,
-                                                        modifier = Modifier.animateItem(),
+                                                        modifier = Modifier,
                                                         onEdit = { bukaEditTarget(t) },
                                                         onNabung = { bukaTambahTransaksi("Tambah", t.id) }
                                                     )
@@ -799,7 +799,7 @@ class MainActivity : ComponentActivity() {
                                                         pengaturan = pengaturan,
                                                         aksen = aksen,
                                                         kacaBrush = kacaBrush,
-                                                        modifier = Modifier.animateItem(),
+                                                        modifier = Modifier,
                                                         onClick = { bukaEditTransaksi(item) }
                                                     )
                                                 }
@@ -880,7 +880,7 @@ class MainActivity : ComponentActivity() {
                                                         sembunyikanSaldo = pengaturan.sembunyikanSaldo,
                                                         aksen = aksen,
                                                         kacaBrush = kacaBrush,
-                                                        modifier = Modifier.animateItem(),
+                                                        modifier = Modifier,
                                                         onEdit = { bukaEditTarget(t) },
                                                         onNabung = { bukaTambahTransaksi("Tambah", t.id) }
                                                     )
@@ -1015,7 +1015,7 @@ class MainActivity : ComponentActivity() {
                                                         pengaturan = pengaturan,
                                                         aksen = aksen,
                                                         kacaBrush = kacaBrush,
-                                                        modifier = Modifier.animateItem(),
+                                                        modifier = Modifier,
                                                         onClick = { bukaEditTransaksi(item) },
                                                         onEdit = { bukaEditTransaksi(item) },
                                                         onHapus = { hapusTransaksiDenganUndo(item) }
