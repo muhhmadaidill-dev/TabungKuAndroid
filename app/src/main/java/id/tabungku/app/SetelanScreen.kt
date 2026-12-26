@@ -3,16 +3,20 @@ package id.tabungku.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteForever
@@ -92,32 +96,75 @@ fun LazyListScope.halamanSetelan(
         )
     }
 
-    // 1. Profil & Fitur Pintar
+    // 1. Profil
     item(key = "setelan_profil") {
-        Column(modifier = kacaModifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            JudulSeksiSetelan("Profil & Pintar", Icons.Rounded.Person, tema.aksen)
-
-            BarisKlikSetelan(
-                ikon = Icons.Rounded.Schedule,
-                judul = "Pusat Keuangan",
-                subjudul = "Kalender, utang-piutang, dan analisis",
-                onClick = onBukaPusatKeuangan
-            )
-            GarisHalus()
+        Column(modifier = kacaModifier.padding(18.dp)) {
             BarisKlikSetelan(
                 ikon = Icons.Rounded.Person,
                 judul = "Nama Panggilan",
                 nilai = pengaturan.namaPanggilan.ifBlank { "Atur" },
                 onClick = onUbahNamaPanggilan
             )
-            GarisHalus()
-            BarisKlikSetelan(
-                ikon = Icons.Rounded.EmojiEvents,
-                judul = "Pencapaian (Badges)",
-                subjudul = "$jumlahPencapaianTerbuka dari $totalPencapaian terbuka",
-                onClick = onBukaPencapaian
-            )
-            GarisHalus()
+        }
+    }
+
+    // Pusat Keuangan dibuat menonjol
+    item(key = "setelan_pusat") {
+        Row(
+            modifier = kacaModifier
+                .background(tema.aksen.copy(alpha = 0.18f))
+                .border(1.dp, tema.aksen.copy(alpha = 0.60f), RoundedCornerShape(24.dp))
+                .clickable(onClick = onBukaPusatKeuangan)
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(Icons.Rounded.CalendarMonth, contentDescription = null, tint = tema.aksen, modifier = Modifier.size(28.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Pusat Keuangan", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text("Kalender, utang-piutang, dan analisis", color = Color(0xCCFFFFFF), fontSize = 12.sp)
+            }
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = tema.aksen)
+        }
+    }
+
+    // Fitur menabung dalam petak dua kolom
+    item(key = "setelan_menabung") {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            JudulSeksiSetelan("Menabung", Icons.Rounded.Flag, tema.aksen)
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PetakSetelan(
+                    Icons.Rounded.Flag, "Tantangan Nabung", "${pengaturan.tantanganList.size} aktif",
+                    tema.aksen, Modifier.weight(1f).fillMaxHeight().then(kacaModifier), onBukaTantangan
+                )
+                PetakSetelan(
+                    Icons.Rounded.Calculate, "Simulasi Target", "Saran nabung",
+                    tema.aksen, Modifier.weight(1f).fillMaxHeight().then(kacaModifier), onBukaSimulasi
+                )
+            }
+            Row(Modifier.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PetakSetelan(
+                    Icons.Rounded.CallSplit, "Alokasi Otomatis", "${pengaturan.aturanAlokasi.size} aturan",
+                    tema.aksen, Modifier.weight(1f).fillMaxHeight().then(kacaModifier), onBukaAlokasi
+                )
+                PetakSetelan(
+                    Icons.Rounded.EmojiEvents, "Pencapaian", "$jumlahPencapaianTerbuka dari $totalPencapaian",
+                    tema.aksen, Modifier.weight(1f).fillMaxHeight().then(kacaModifier), onBukaPencapaian
+                )
+            }
+            if (jumlahTarget >= 2) {
+                PetakSetelan(
+                    Icons.Rounded.SwapHoriz, "Transfer Antar Target", "Pindah saldo dengan aman",
+                    tema.aksen, kacaModifier, onBukaTransfer
+                )
+            }
+        }
+    }
+
+    item(key = "setelan_kelola") {
+        Column(modifier = kacaModifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            JudulSeksiSetelan("Kelola Uang", Icons.Rounded.AccountBalanceWallet, tema.aksen)
+
             BarisKlikSetelan(
                 ikon = Icons.Rounded.AccountBalanceWallet,
                 judul = "Dompet & Sumber Dana",
@@ -126,35 +173,7 @@ fun LazyListScope.halamanSetelan(
             )
             GarisHalus()
             BarisKlikSetelan(
-                ikon = Icons.Rounded.Payments,
-                judul = "Template Transaksi Cepat",
-                nilai = "${pengaturan.templateTransaksi.size} preset",
-                onClick = onBukaTemplate
-            )
-            GarisHalus()
-            BarisKlikSetelan(
-                ikon = Icons.Rounded.SwapHoriz,
-                judul = "Alokasi Otomatis (Split)",
-                nilai = "${pengaturan.aturanAlokasi.size} aturan",
-                onClick = onBukaAlokasi
-            )
-            GarisHalus()
-            BarisKlikSetelan(
-                ikon = Icons.Rounded.EmojiEvents,
-                judul = "Tantangan Nabung",
-                nilai = "${pengaturan.tantanganList.size} aktif",
-                onClick = onBukaTantangan
-            )
-            GarisHalus()
-            BarisKlikSetelan(
-                ikon = Icons.Rounded.Schedule,
-                judul = "Kalkulator Simulasi Target",
-                subjudul = "Hitung saran nabung harian / mingguan / bulanan",
-                onClick = onBukaSimulasi
-            )
-            GarisHalus()
-            BarisKlikSetelan(
-                ikon = Icons.Rounded.AccountBalanceWallet,
+                ikon = Icons.Rounded.PieChart,
                 judul = "Anggaran Bulanan",
                 nilai = if (pengaturan.budgetBulanan > 0L) rupiah(pengaturan.budgetBulanan) else "Nonaktif",
                 onClick = onBukaBudget
@@ -168,20 +187,18 @@ fun LazyListScope.halamanSetelan(
             )
             GarisHalus()
             BarisKlikSetelan(
+                ikon = Icons.Rounded.Bolt,
+                judul = "Template Cepat",
+                nilai = "${pengaturan.templateTransaksi.size} preset",
+                onClick = onBukaTemplate
+            )
+            GarisHalus()
+            BarisKlikSetelan(
                 ikon = Icons.Rounded.Category,
                 judul = "Kategori Kustom",
                 nilai = "${pengaturan.kategoriKustomMasuk.size + pengaturan.kategoriKustomKeluar.size} item",
                 onClick = onBukaKategoriKustom
             )
-            if (jumlahTarget >= 2) {
-                GarisHalus()
-                BarisKlikSetelan(
-                    ikon = Icons.Rounded.SwapHoriz,
-                    judul = "Transfer Antar Target",
-                    subjudul = "Pindah saldo antar target dengan aman",
-                    onClick = onBukaTransfer
-                )
-            }
         }
     }
 
@@ -194,38 +211,38 @@ fun LazyListScope.halamanSetelan(
             JudulSeksiSetelan("Tampilan", Icons.Rounded.Palette, tema.aksen)
 
             Text("Tema Warna", color = Color(0xCCFFFFFF), fontSize = 13.sp)
-            Row(
-                Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                DAFTAR_TEMA.forEach { opsi ->
-                    val dipilih = pengaturan.tema.equals(opsi.nama, ignoreCase = true)
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (dipilih) Color(0x40FFFFFF) else Color(0x18FFFFFF))
-                            .border(
-                                width = if (dipilih) 1.5.dp else 1.dp,
-                                color = if (dipilih) opsi.aksen else Color(0x33FFFFFF),
-                                shape = CircleShape
-                            )
-                            .clickable { onUbahTema(opsi.nama) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            Modifier
-                                .size(12.dp)
+            DAFTAR_TEMA.chunked(2).forEach { baris ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    baris.forEach { opsi ->
+                        val dipilih = pengaturan.tema.equals(opsi.nama, ignoreCase = true)
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
                                 .clip(CircleShape)
-                                .background(opsi.previewDot)
-                        )
-                        Text(
-                            opsi.label,
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = if (dipilih) FontWeight.Bold else FontWeight.Medium
-                        )
+                                .background(if (dipilih) Color(0x40FFFFFF) else Color(0x18FFFFFF))
+                                .border(
+                                    width = if (dipilih) 1.5.dp else 1.dp,
+                                    color = if (dipilih) opsi.aksen else Color(0x33FFFFFF),
+                                    shape = CircleShape
+                                )
+                                .clickable { onUbahTema(opsi.nama) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(opsi.previewDot)
+                            )
+                            Text(
+                                opsi.label,
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = if (dipilih) FontWeight.Bold else FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
@@ -491,6 +508,25 @@ private fun JudulSeksiSetelan(judul: String, ikon: ImageVector, aksen: Color) {
     ) {
         Icon(ikon, contentDescription = null, tint = aksen, modifier = Modifier.size(18.dp))
         Text(judul, color = aksen, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun PetakSetelan(
+    ikon: ImageVector,
+    judul: String,
+    nilai: String,
+    aksen: Color,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier.clickable(onClick = onClick).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(ikon, contentDescription = null, tint = aksen, modifier = Modifier.size(24.dp))
+        Text(judul, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(nilai, color = Color(0xB3FFFFFF), fontSize = 12.sp)
     }
 }
 
