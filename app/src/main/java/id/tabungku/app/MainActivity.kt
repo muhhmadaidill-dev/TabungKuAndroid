@@ -166,29 +166,48 @@ class MainActivity : ComponentActivity() {
         }
 
         val prefs = getSharedPreferences("tabungku", MODE_PRIVATE)
-        val (riwayatDimuat, targetsAwal) = muatDataDariDb(this, prefs)
-        val pengaturanDimuat = muatPengaturan(prefs)
-        val (riwayatAwal, pengaturanAwal) = prosesTransaksiBerulang(riwayatDimuat, pengaturanDimuat)
-        if (riwayatAwal !== riwayatDimuat) {
-            simpanDataKeDb(this, prefs, riwayatAwal, targetsAwal)
-            simpanPengaturan(prefs, pengaturanAwal)
-        }
-
         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         val perangkatPunyaKunciLayar = keyguard.isDeviceSecure
 
-        if (pengaturanAwal.pengingatAktif) {
-            jadwalkanPengingat(this, pengaturanAwal)
-        }
-
         setContent {
-            var riwayat by remember { mutableStateOf(riwayatAwal) }
-            var targets by remember { mutableStateOf(targetsAwal) }
-            var pengaturan by remember { mutableStateOf(pengaturanAwal) }
-            var terkunci by remember {
-                mutableStateOf(pengaturanAwal.kunciPinAktif && pengaturanAwal.pinHash.isNotBlank())
+            var riwayat by remember { mutableStateOf(emptyList<Transaksi>()) }
+            var targets by remember { mutableStateOf(emptyList<TargetTabungan>()) }
+            var pengaturan by remember { mutableStateOf(PengaturanApp()) }
+            var terkunci by remember { mutableStateOf(false) }
+            var keuangan by remember { mutableStateOf(emptyList<KeuanganItem>()) }
+            var dataSiap by remember { mutableStateOf(false) }
+            var gagalMuatData by remember { mutableStateOf<String?>(null) }
+
+            // Baca SQLite, migrasi data lama, dan proses transaksi berulang di thread IO.
+            // UI menampilkan layar pemuatan sampai data siap agar aksi tidak berjalan pada data kosong.
+            LaunchedEffect(Unit) {
+                val hasil = runCatching {
+                    withContext(Dispatchers.IO) {
+                        val (riwayatDimuat, targetsAwal) = muatDataDariDb(this@MainActivity, prefs)
+                        val pengaturanDimuat = muatPengaturan(prefs)
+                        val (riwayatAwal, pengaturanAwal) = prosesTransaksiBerulang(riwayatDimuat, pengaturanDimuat)
+                        if (riwayatAwal !== riwayatDimuat) {
+                            simpanDataKeDb(this@MainActivity, prefs, riwayatAwal, targetsAwal)
+                            simpanPengaturan(prefs, pengaturanAwal)
+                        }
+                        Triple(riwayatAwal, targetsAwal, pengaturanAwal) to muatKeuangan(prefs)
+                    }
+                }
+
+                hasil.onSuccess { (data, keuanganAwal) ->
+                    riwayat = data.first
+                    targets = data.second
+                    pengaturan = data.third
+                    terkunci = data.third.kunciPinAktif && data.third.pinHash.isNotBlank()
+                    keuangan = keuanganAwal
+                    if (data.third.pengingatAktif) {
+                        jadwalkanPengingat(this@MainActivity, data.third)
+                    }
+                    dataSiap = true
+                }.onFailure { error ->
+                    gagalMuatData = error.message ?: "Terjadi kesalahan saat membaca data."
+                }
             }
-            var keuangan by remember { mutableStateOf(muatKeuangan(prefs)) }
             var tampilKeuangan by rememberSaveable { mutableStateOf(false) }
             var tampilKonfeti by remember { mutableStateOf(false) }
 
@@ -1714,6 +1733,29 @@ class MainActivity : ComponentActivity() {
                                     }
                                 } else null
                             )
+                        }
+                    }
+
+                    if (!dataSiap) {
+                        Box(
+                            Modifier.fillMaxSize().background(tema.latarBrush),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                if (gagalMuatData == null) {
+                                    CircularProgressIndicator(color = aksen)
+                                    Spacer(Modifier.height(14.dp))
+                                    Text("Memuat TabungKu...", color = Color.White)
+                                } else {
+                                    Text("Data gagal dimuat", color = Color.White, fontWeight = FontWeight.Bold)
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        "Tutup dan buka kembali aplikasi. Data tidak diubah.",
+                                        color = Pudar,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
+                            }
                         }
                     }
                 }
