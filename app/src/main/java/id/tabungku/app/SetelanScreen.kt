@@ -80,7 +80,8 @@ fun LazyListScope.halamanSetelan(
     onUbahPin: () -> Unit,
     onToggleBiometrik: (Boolean) -> Unit,
     onBukaBackup: () -> Unit,
-    onMintaResetData: () -> Unit
+    onMintaResetData: () -> Unit,
+    onBukaPusatKeuangan: () -> Unit
 ) {
     item(key = "setelan_header") {
         Text(
@@ -96,6 +97,13 @@ fun LazyListScope.halamanSetelan(
         Column(modifier = kacaModifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             JudulSeksiSetelan("Profil & Pintar", Icons.Rounded.Person, tema.aksen)
 
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.Schedule,
+                judul = "Pusat Keuangan",
+                subjudul = "Kalender, utang-piutang, dan analisis",
+                onClick = onBukaPusatKeuangan
+            )
+            GarisHalus()
             BarisKlikSetelan(
                 ikon = Icons.Rounded.Person,
                 judul = "Nama Panggilan",

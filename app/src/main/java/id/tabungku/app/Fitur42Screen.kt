@@ -38,7 +38,6 @@ fun Fitur42Screen(
     var tab by remember { mutableStateOf("Kalender") }
     var agenda by remember { mutableStateOf(emptyList<AgendaKeuangan>()) }
     var utang by remember { mutableStateOf(emptyList<CatatanUtang>()) }
-    var dashboard by remember { mutableStateOf(KonfigurasiDashboard()) }
     var namaAgenda by remember { mutableStateOf("") }
     var nominalAgenda by remember { mutableStateOf("") }
     var jenisAgenda by remember { mutableStateOf(JenisAgenda.PENGINGAT) }
@@ -55,11 +54,10 @@ fun Fitur42Screen(
     fun muat() {
         scope.launch {
             val data = withContext(Dispatchers.IO) {
-                Triple(db.muatAgenda(), db.muatUtang(), db.muatDashboard() ?: KonfigurasiDashboard())
+                db.muatAgenda() to db.muatUtang()
             }
             agenda = data.first
             utang = data.second
-            dashboard = data.third
         }
     }
     LaunchedEffect(Unit) { muat() }
@@ -68,10 +66,10 @@ fun Fitur42Screen(
         Column(Modifier.fillMaxWidth().background(Color(0x22FFFFFF), RoundedCornerShape(20.dp)).padding(18.dp)) {
             Text("FITUR BARU • V4.2", color = aksen, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             Text("Pusat Keuangan", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-            Text("Kalender, utang-piutang, dashboard, dan analisis lokal.", color = Color.LightGray, fontSize = 13.sp)
+            Text("Kalender, utang-piutang, dan analisis lokal.", color = Color.LightGray, fontSize = 13.sp)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("Kalender", "Utang", "Dashboard", "Analisis").forEach { label ->
+            listOf("Kalender", "Utang", "Analisis").forEach { label ->
                 FilterChip(
                     selected = tab == label,
                     onClick = { tab = label },
@@ -244,49 +242,6 @@ fun Fitur42Screen(
                     }
                 }
                 if (utang.isEmpty()) Text("Belum ada catatan utang/piutang.", color = Color.LightGray)
-            }
-            "Dashboard" -> {
-                Text("Atur kartu Beranda", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Text("Centang kartu yang ingin ditampilkan. Pengaturan disimpan di perangkat.", color = Color.LightGray, fontSize = 12.sp)
-                dashboard.urutanKartu.distinct().forEach { kartu ->
-                    val aktif = kartu !in dashboard.kartuTersembunyi
-                    Row(Modifier.fillMaxWidth().clickable {
-                        val tersembunyi = if (aktif) dashboard.kartuTersembunyi + kartu else dashboard.kartuTersembunyi - kartu
-                        val baru = dashboard.copy(kartuTersembunyi = tersembunyi)
-                        dashboard = baru
-                        scope.launch { withContext(Dispatchers.IO) { db.simpanDashboard(baru) } }
-                    }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = aktif, onCheckedChange = { checked ->
-                            val tersembunyi = if (checked) dashboard.kartuTersembunyi - kartu else dashboard.kartuTersembunyi + kartu
-                            val baru = dashboard.copy(kartuTersembunyi = tersembunyi)
-                            dashboard = baru
-                            scope.launch { withContext(Dispatchers.IO) { db.simpanDashboard(baru) } }
-                        })
-                        Text(kartu.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }, color = Color.White, modifier = Modifier.weight(1f))
-                        TextButton(onClick = {
-                            val urutan = dashboard.urutanKartu.toMutableList()
-                            val index = urutan.indexOf(kartu)
-                            if (index > 0) {
-                                val pindah = urutan.removeAt(index)
-                                urutan.add(index - 1, pindah)
-                                val baru = dashboard.copy(urutanKartu = urutan)
-                                dashboard = baru
-                                scope.launch { withContext(Dispatchers.IO) { db.simpanDashboard(baru) } }
-                            }
-                        }) { Text("↑") }
-                        TextButton(onClick = {
-                            val urutan = dashboard.urutanKartu.toMutableList()
-                            val index = urutan.indexOf(kartu)
-                            if (index >= 0 && index < urutan.lastIndex) {
-                                val pindah = urutan.removeAt(index)
-                                urutan.add(index + 1, pindah)
-                                val baru = dashboard.copy(urutanKartu = urutan)
-                                dashboard = baru
-                                scope.launch { withContext(Dispatchers.IO) { db.simpanDashboard(baru) } }
-                            }
-                        }) { Text("↓") }
-                    }
-                }
             }
             else -> {
                 Text("Analisis keuangan", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
