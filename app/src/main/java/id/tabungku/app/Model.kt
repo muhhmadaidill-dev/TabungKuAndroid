@@ -6,7 +6,6 @@ import android.net.Uri
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
-import java.security.MessageDigest
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -519,10 +518,7 @@ fun hitungKebutuhanDeadline(target: TargetTabungan, terkumpul: Long, sembunyi: B
     }
 }
 
-fun hashPin(pin: String): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(("tabungku:$pin").toByteArray(Charsets.UTF_8))
-    return digest.joinToString("") { "%02x".format(it) }
-}
+
 
 // Salin gambar struk yang dipilih user ke folder internal app agar tetap aman & terbaca
 fun simpanGambarStruk(context: Context, uri: Uri): String? = runCatching {

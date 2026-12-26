@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.security.MessageDigest
 
 class ModelTest {
 
@@ -113,4 +114,33 @@ class ModelTest {
         assertEquals(100_000L, c.totalTarget) // 10k + 20k + 30k + 40k
         assertEquals(40_000L, c.totalTerkumpul) // 10k + 30k
     }
+    @Test
+    fun hashPin_usesSaltedPbkdf2AndVerifiesCorrectly() {
+        val first = hashPin("1234")
+        val second = hashPin("1234")
+
+        assertTrue(first.startsWith("pbkdf2_sha256$"))
+        assertTrue(first != second)
+        assertTrue(verifikasiPin("1234", first).valid)
+        assertTrue(!verifikasiPin("9999", first).valid)
+    }
+
+    @Test
+    fun verifikasiPin_acceptsLegacyHashAndRequestsUpgrade() {
+        val legacy = MessageDigest.getInstance("SHA-256")
+            .digest("tabungku:1234".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+        val result = verifikasiPin("1234", legacy)
+        assertTrue(result.valid)
+        assertTrue(result.perluUpgrade)
+        assertTrue(!verifikasiPin("9999", legacy).valid)
+    }
+
+    @Test
+    fun verifikasiPin_rejectsMalformedPbkdf2Hash() {
+        assertTrue(!verifikasiPin("1234", "pbkdf2_sha256$999999999$00$00").valid)
+        assertTrue(!verifikasiPin("1234", "pbkdf2_sha256\$120000\$not-hex\$00").valid)
+    }
+
 }
