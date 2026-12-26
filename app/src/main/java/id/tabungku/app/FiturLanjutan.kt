@@ -80,7 +80,7 @@ fun buatInsightKeuangan(
     sekarang: Long = System.currentTimeMillis()
 ): List<InsightKeuangan> {
     val kalender = java.util.Calendar.getInstance().apply { timeInMillis = sekarang }
-    val awalBulan = (clone() as java.util.Calendar).apply {
+    val awalBulan = (kalender.clone() as java.util.Calendar).apply {
         set(java.util.Calendar.DAY_OF_MONTH, 1)
         set(java.util.Calendar.HOUR_OF_DAY, 0)
         set(java.util.Calendar.MINUTE, 0)
