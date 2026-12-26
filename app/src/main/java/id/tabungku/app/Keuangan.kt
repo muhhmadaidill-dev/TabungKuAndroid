@@ -51,8 +51,8 @@ data class CatatanUang(
 )
 
 private const val KUNCI_KEUANGAN = "keuangan"
-private val KATEGORI_KELUAR = listOf("Makan", "Belanja", "Transport", "Tagihan", "Hiburan", "Lainnya")
-private val KATEGORI_MASUK = listOf("Gaji", "Uang Saku", "Usaha", "Bonus", "Lainnya")
+private val UANG_KELUAR = listOf("Makan", "Belanja", "Transport", "Tagihan", "Hiburan", "Lainnya")
+private val UANG_MASUK = listOf("Gaji", "Uang Saku", "Usaha", "Bonus", "Lainnya")
 
 internal fun keuanganKeJson(daftar: List<CatatanUang>): JSONArray = JSONArray().apply {
     daftar.forEach {
@@ -147,7 +147,7 @@ fun LayarKeuangan(
     var formTampil by rememberSaveable { mutableStateOf(false) }
     var masuk by rememberSaveable { mutableStateOf(false) }
     var nominal by rememberSaveable { mutableStateOf("") }
-    var kategori by rememberSaveable { mutableStateOf(KATEGORI_KELUAR.first()) }
+    var kategori by rememberSaveable { mutableStateOf(UANG_KELUAR.first()) }
     var catatan by rememberSaveable { mutableStateOf("") }
     var pesan by rememberSaveable { mutableStateOf("") }
     var memindai by remember { mutableStateOf(false) }
@@ -158,7 +158,7 @@ fun LayarKeuangan(
 
     fun bukaForm(pemasukan: Boolean) {
         masuk = pemasukan
-        kategori = (if (pemasukan) KATEGORI_MASUK else KATEGORI_KELUAR).first()
+        kategori = (if (pemasukan) UANG_MASUK else UANG_KELUAR).first()
         nominal = ""; catatan = ""; pesan = ""; formTampil = true
     }
 
@@ -293,7 +293,7 @@ fun LayarKeuangan(
                         singleLine = true
                     )
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        (if (masuk) KATEGORI_MASUK else KATEGORI_KELUAR).forEach { k ->
+                        (if (masuk) UANG_MASUK else UANG_KELUAR).forEach { k ->
                             FilterChip(selected = kategori == k, onClick = { kategori = k }, label = { Text(k) })
                         }
                     }
