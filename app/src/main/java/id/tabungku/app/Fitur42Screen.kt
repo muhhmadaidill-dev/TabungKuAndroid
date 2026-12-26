@@ -59,7 +59,7 @@ fun Fitur42Screen(
     LaunchedEffect(Unit) { muat() }
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Column(Modifier.fillMaxWidth().background(Color(0x223FFFFFF), RoundedCornerShape(20.dp)).padding(18.dp)) {
+        Column(Modifier.fillMaxWidth().background(Color(0x22FFFFFF), RoundedCornerShape(20.dp)).padding(18.dp)) {
             Text("FITUR BARU • V4.2", color = aksen, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
             Text("Pusat Keuangan", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Text("Kalender, utang-piutang, dashboard, dan analisis lokal.", color = Color.LightGray, fontSize = 13.sp)
@@ -114,7 +114,7 @@ fun Fitur42Screen(
                 if (agenda.isEmpty()) Text("Belum ada agenda.", color = Color.LightGray)
                 agenda.forEach { item ->
                     Row(
-                        Modifier.fillMaxWidth().background(Color(0x223FFFFFF), RoundedCornerShape(14.dp)).padding(12.dp),
+                        Modifier.fillMaxWidth().background(Color(0x22FFFFFF), RoundedCornerShape(14.dp)).padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f)) {
@@ -144,7 +144,7 @@ fun Fitur42Screen(
                 }, colors = ButtonDefaults.buttonColors(containerColor = aksen), modifier = Modifier.fillMaxWidth()) { Text("Simpan catatan", color = Color(0xFF10251D)) }
 
                 utang.forEach { item ->
-                    Column(Modifier.fillMaxWidth().background(Color(0x223FFFFFF), RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Column(Modifier.fillMaxWidth().background(Color(0x22FFFFFF), RoundedCornerShape(14.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text(item.namaPihak + if (item.jenis == JenisUtang.UTANG) " • Utang" else " • Piutang", color = Color.White, fontWeight = FontWeight.Bold)
                         Text("Sisa: ${formatNominal(item.sisa)} • ${item.status.name.lowercase().replace('_', ' ')}", color = if (item.sisa == 0L) Color(0xFF6EE7B7) else Color.LightGray, fontSize = 12.sp)
                         if (item.sisa > 0L) {
@@ -196,7 +196,7 @@ fun Fitur42Screen(
                 Text("Analisis keuangan", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 val insight = remember(transaksi) { buatInsightKeuangan(transaksi, 0L) }
                 insight.forEach { item ->
-                    Column(Modifier.fillMaxWidth().background(Color(0x223FFFFFF), RoundedCornerShape(14.dp)).padding(14.dp)) {
+                    Column(Modifier.fillMaxWidth().background(Color(0x22FFFFFF), RoundedCornerShape(14.dp)).padding(14.dp)) {
                         Text(item.judul, color = Color.White, fontWeight = FontWeight.Bold)
                         Text(item.pesan, color = Color.LightGray, fontSize = 13.sp)
                     }
