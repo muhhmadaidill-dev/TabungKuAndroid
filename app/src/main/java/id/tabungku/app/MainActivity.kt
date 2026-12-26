@@ -110,27 +110,8 @@ private fun Modifier.kaca(brush: Brush, bentuk: Shape = KacaBentukDefault) = thi
     .border(1.dp, KacaBorderColor, bentuk)
 
 // Kartu mengecil halus saat digeser keluar layar tanpa memicu offscreen alpha layer
-private fun Modifier.efekScroll(daftar: LazyListState, kunci: Any) = graphicsLayer {
-    val items = daftar.layoutInfo.visibleItemsInfo
-    var offset = 0
-    var ukuran = 0
-    var ketemu = false
-    for (i in items.indices) {
-        val info = items[i]
-        if (info.key == kunci) {
-            offset = info.offset
-            ukuran = info.size
-            ketemu = true
-            break
-        }
-    }
-    if (!ketemu || ukuran <= 0) return@graphicsLayer
-    val tinggi = ukuran.toFloat()
-    val keluar = (-offset / tinggi).coerceIn(0f, 1f)
-    val skala = 1f - 0.06f * keluar
-    scaleX = skala
-    scaleY = skala
-}
+// Hindari membaca layoutInfo dan menghitung transform tiap frame scroll.
+private fun Modifier.efekScroll(daftar: LazyListState, kunci: Any): Modifier = this
 
 private fun batasWaktuFilter(filter: String): Long {
     if (filter == "Semua") return 0L
