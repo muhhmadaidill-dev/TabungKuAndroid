@@ -744,7 +744,7 @@ class MainActivity : ComponentActivity() {
                                                         )
                                                     }
                                                 }
-                                                items(targets.take(2), key = { "bt_${it.id}" }) { t ->
+                                                items(targets.take(2), key = { "bt_${it.id}" }, contentType = { "target" }) { t ->
                                                     val terkumpul = terkumpulPerTarget[t.id] ?: 0L
                                                     KartuTarget(
                                                         target = t,
@@ -792,7 +792,7 @@ class MainActivity : ComponentActivity() {
                                             if (riwayat.isEmpty()) {
                                                 item(key = "kosong_beranda") { Text("Belum ada transaksi.", color = Pudar) }
                                             } else {
-                                                items(riwayat.take(3), key = { "br_${it.id}" }) { item ->
+                                                items(riwayat.take(3), key = { "br_${it.id}" }, contentType = { "transaksi" }) { item ->
                                                     KartuTransaksi(
                                                         item = item,
                                                         target = item.targetId?.let { mapTarget[it] },
@@ -872,7 +872,7 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                             } else {
-                                                items(targets, key = { "tg_${it.id}" }) { t ->
+                                                items(targets, key = { "tg_${it.id}" }, contentType = { "target" }) { t ->
                                                     val terkumpul = terkumpulPerTarget[t.id] ?: 0L
                                                     KartuTarget(
                                                         target = t,
@@ -1008,7 +1008,7 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 }
                                             } else {
-                                                items(riwayatTerfilter, key = { "rw_${it.id}" }) { item ->
+                                                items(riwayatTerfilter, key = { "rw_${it.id}" }, contentType = { "transaksi" }) { item ->
                                                     KartuTransaksiSwipe(
                                                         item = item,
                                                         target = item.targetId?.let { mapTarget[it] },
