@@ -650,13 +650,28 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                     AnimatedContent(
                                                         targetState = tampilNominal(saldo, pengaturan.sembunyikanSaldo),
+                                                        modifier = Modifier.fillMaxWidth(),
                                                         transitionSpec = {
-                                                            (slideInVertically { it } + fadeIn()) togetherWith
-                                                                (slideOutVertically { -it } + fadeOut())
+                                                            (fadeIn() + slideInVertically { it / 3 }) togetherWith
+                                                                (fadeOut() + slideOutVertically { -it / 3 })
                                                         },
                                                         label = "saldo"
                                                     ) { teks ->
-                                                        Text(teks, color = Color.White, fontSize = 34.sp, fontWeight = FontWeight.Bold)
+                                                        val ukuranNominal = when {
+                                                            teks.length >= 20 -> 20.sp
+                                                            teks.length >= 16 -> 24.sp
+                                                            teks.length >= 13 -> 28.sp
+                                                            else -> 34.sp
+                                                        }
+                                                        Text(
+                                                            teks,
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            color = Color.White,
+                                                            fontSize = ukuranNominal,
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            softWrap = false
+                                                        )
                                                     }
 
                                                     Spacer(Modifier.height(8.dp))
