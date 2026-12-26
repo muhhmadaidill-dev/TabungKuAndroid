@@ -1,5 +1,6 @@
 package id.tabungku.app
 
+import androidx.activity.compose.BackHandler
 import android.Manifest
 import android.app.Activity
 import android.app.KeyguardManager
@@ -94,7 +95,7 @@ private val KacaBorderColor = Color(0x40FFFFFF)
 private val KacaBentukDefault = RoundedCornerShape(24.dp)
 
 // Cache brush khusus menu kaca bawah bergaya iOS Liquid Glass
-private val DaftarMenu = listOf("Beranda", "Target", "Riwayat", "Setelan")
+private val DaftarMenu = listOf("Beranda", "Target", "Riwayat", "Profil")
 private val MenuKacaOverlayBrush = Brush.linearGradient(
     listOf(Color(0x36FFFFFF), Color(0x0DFFFFFF), Color(0x24FFFFFF))
 )
@@ -610,7 +611,7 @@ class MainActivity : ComponentActivity() {
                             val daftar = when (layar) {
                                 "Target" -> daftarTarget
                                 "Riwayat" -> daftarRiwayat
-                                "Setelan" -> daftarSetelan
+                                "Profil" -> daftarSetelan
                                 else -> daftarBeranda
                             }
                             val judulKecil by remember(daftar) {
@@ -903,6 +904,21 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
 
+                                            item(key = "target_fitur") {
+                                                FiturMenabung(
+                                                    pengaturan = pengaturan,
+                                                    aksen = aksen,
+                                                    jumlahTarget = targets.size,
+                                                    pencapaian = "${daftarPencapaian.count { it.terbuka }} dari ${daftarPencapaian.size}",
+                                                    kacaModifier = Modifier.fillMaxWidth().kaca(kacaBrush),
+                                                    onBukaTantangan = { tampilDialogTantangan = true },
+                                                    onBukaSimulasi = { tampilDialogSimulasi = true },
+                                                    onBukaAlokasi = { tampilDialogAlokasi = true },
+                                                    onBukaPencapaian = { tampilDialogPencapaian = true },
+                                                    onBukaTransfer = { tampilDialogTransfer = true }
+                                                )
+                                            }
+
                                             if (targets.isEmpty()) {
                                                 item(key = "target_kosong") {
                                                     Column(
@@ -953,6 +969,18 @@ class MainActivity : ComponentActivity() {
                                                         Icon(Icons.Rounded.Download, contentDescription = "Laporan & Backup")
                                                     }
                                                 }
+                                            }
+
+                                            item(key = "riwayat_fitur") {
+                                                FiturKelolaUang(
+                                                    pengaturan = pengaturan,
+                                                    aksen = aksen,
+                                                    kacaModifier = Modifier.fillMaxWidth().kaca(kacaBrush),
+                                                    onBukaPusatKeuangan = { getarHalus(); halaman = "Fitur v4.2" },
+                                                    onBukaBerulang = { tampilDialogBerulang = true },
+                                                    onBukaTemplate = { tampilDialogTemplate = true },
+                                                    onBukaKategoriKustom = { tampilDialogKategori = true }
+                                                )
                                             }
 
                                             item(key = "riwayat_cari") {
@@ -1071,15 +1099,25 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
 
-                                        "Setelan" -> {
+                                        "Fitur v4.2" -> {
+                                            item(key = "fitur42_screen") {
+                                                Fitur42Screen(
+                                                    transaksi = riwayat,
+                                                    aksen = aksen,
+                                                    kacaBrush = kacaBrush,
+                                                    formatNominal = { tampilNominal(it, pengaturan.sembunyikanSaldo) }
+                                                )
+                                            }
+                                        }
+
+                                        "Profil" -> {
                                             halamanSetelan(
+                                                onBukaBudget = { tampilDialogBudget = true },
                                                 pengaturan = pengaturan,
                                                 tema = tema,
                                                 perangkatPunyaKunciLayar = perangkatPunyaKunciLayar,
                                                 jumlahTransaksi = riwayat.size,
                                                 jumlahTarget = targets.size,
-                                                jumlahPencapaianTerbuka = daftarPencapaian.count { it.terbuka },
-                                                totalPencapaian = daftarPencapaian.size,
                                                 kacaModifier = Modifier.fillMaxWidth().kaca(kacaBrush),
                                                 onUbahNamaPanggilan = { tampilDialogNama = true },
                                                 onUbahTema = { namaTema ->
@@ -1146,16 +1184,7 @@ class MainActivity : ComponentActivity() {
                                                     ).show()
                                                 },
                                                 onPilihNominalPengingat = { tampilDialogNominalPengingat = true },
-                                                onBukaBudget = { tampilDialogBudget = true },
-                                                onBukaKategoriKustom = { tampilDialogKategori = true },
-                                                onBukaBerulang = { tampilDialogBerulang = true },
                                                 onBukaDompet = { tampilDialogDompet = true },
-                                                onBukaTemplate = { tampilDialogTemplate = true },
-                                                onBukaAlokasi = { tampilDialogAlokasi = true },
-                                                onBukaTantangan = { tampilDialogTantangan = true },
-                                                onBukaSimulasi = { tampilDialogSimulasi = true },
-                                                onBukaTransfer = { tampilDialogTransfer = true },
-                                                onBukaPencapaian = { tampilDialogPencapaian = true },
                                                 onTogglePin = { aktif -> modeDialogPin = if (aktif) "buat" else "matikan" },
                                                 onUbahPin = { modeDialogPin = "ubah" },
                                                 onToggleBiometrik = { aktif ->
@@ -1176,8 +1205,11 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
+                            // Pusat Keuangan dibuka dari Riwayat, jadi tombol kembali pulang ke sana
+                            BackHandler(enabled = halaman == "Fitur v4.2") { halaman = "Riwayat" }
+
                             MenuKacaBawah(
-                                halaman = halaman,
+                                halaman = if (halaman == "Fitur v4.2") "Riwayat" else halaman,
                                 dasarBrush = menuDasarBrush,
                                 pillFillBrush = pillFillBrush,
                                 pillBorderBrush = pillBorderBrush,
