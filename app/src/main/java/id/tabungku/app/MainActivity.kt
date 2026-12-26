@@ -74,7 +74,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -279,6 +283,8 @@ class MainActivity : ComponentActivity() {
 
             val snackbar = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()
+            // Serialisasi penulisan agar simpan cepat berurutan tidak saling menimpa.
+            val simpanMutex = remember { Mutex() }
 
             fun beriTahu(pesan: String) {
                 scope.launch {
@@ -304,9 +310,16 @@ class MainActivity : ComponentActivity() {
                 val lama = riwayat
                 riwayat = riwayatBaru
                 targets = targetsBaru
-                simpanDataKeDb(this@MainActivity, prefs, riwayatBaru, targetsBaru)
-                perbaruiSemuaWidget(this@MainActivity)
-                cekKonfetiTarget(lama, riwayatBaru, targetsBaru)
+                // SQLite + serialisasi JSON berjalan di thread IO, bukan thread UI.
+                scope.launch {
+                    simpanMutex.withLock {
+                        withContext(Dispatchers.IO) {
+                            simpanDataKeDb(this@MainActivity, prefs, riwayatBaru, targetsBaru)
+                        }
+                    }
+                    perbaruiSemuaWidget(this@MainActivity)
+                    cekKonfetiTarget(lama, riwayatBaru, targetsBaru)
+                }
             }
 
             fun ubahPengaturan(baru: PengaturanApp) {
