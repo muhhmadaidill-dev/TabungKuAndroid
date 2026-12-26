@@ -124,7 +124,9 @@ class TabungKuDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                     put("emoji", t.emoji)
                     if (t.deadline != null) put("deadline", t.deadline) else putNull("deadline")
                 }
-                db.insertWithOnConflict(TABLE_TARGET, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                check(db.insertWithOnConflict(TABLE_TARGET, null, cv, SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
+                    "Gagal menyimpan target tabungan ke database."
+                }
             }
 
             db.delete(TABLE_TRANSAKSI, null, null)
@@ -141,7 +143,9 @@ class TabungKuDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                     if (t.lampiranPath != null) put("lampiran_path", t.lampiranPath) else putNull("lampiran_path")
                     put("dompet_id", t.dompetId.ifBlank { "tunai" })
                 }
-                db.insertWithOnConflict(TABLE_TRANSAKSI, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+                check(db.insertWithOnConflict(TABLE_TRANSAKSI, null, cv, SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
+                    "Gagal menyimpan transaksi ke database."
+                }
             }
             db.setTransactionSuccessful()
         } finally {
