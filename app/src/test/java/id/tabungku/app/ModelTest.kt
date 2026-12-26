@@ -140,7 +140,7 @@ class ModelTest {
     @Test
     fun verifikasiPin_rejectsMalformedPbkdf2Hash() {
         assertTrue(!verifikasiPin("1234", "pbkdf2_sha256$999999999$00$00").valid)
-        assertTrue(!verifikasiPin("1234", "pbkdf2_sha256$120000$not-hex$00").valid)
+        assertTrue(!verifikasiPin("1234", "pbkdf2_sha256\\$120000\\$not-hex\\$00").valid)
     }
 
 }
