@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -42,6 +43,7 @@ fun Fitur42Screen(
     var nominalAgenda by remember { mutableStateOf("") }
     var jenisAgenda by remember { mutableStateOf(JenisAgenda.PENGINGAT) }
     var waktuAgenda by remember { mutableStateOf(System.currentTimeMillis()) }
+    var bulanKalender by remember { mutableStateOf(Calendar.getInstance().apply { set(Calendar.DAY_OF_MONTH, 1) }.timeInMillis) }
     var namaPihak by remember { mutableStateOf("") }
     var nominalUtang by remember { mutableStateOf("") }
     var jenisUtang by remember { mutableStateOf(JenisUtang.UTANG) }
@@ -123,6 +125,58 @@ fun Fitur42Screen(
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Tambah agenda", color = Color(0xFF10251D)) }
                 Text("Agenda tersimpan", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Kalender bulanan", color = Color.White, fontWeight = FontWeight.SemiBold)
+                Column(Modifier.fillMaxWidth().background(Color(0x22FFFFFF), RoundedCornerShape(16.dp)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                        TextButton(onClick = {
+                            bulanKalender = Calendar.getInstance().apply { timeInMillis = bulanKalender; add(Calendar.MONTH, -1); set(Calendar.DAY_OF_MONTH, 1) }.timeInMillis
+                        }) { Text("‹") }
+                        Text(SimpleDateFormat("MMMM yyyy", Locale("id", "ID")).format(Date(bulanKalender)), color = Color.White, fontWeight = FontWeight.Bold)
+                        TextButton(onClick = {
+                            bulanKalender = Calendar.getInstance().apply { timeInMillis = bulanKalender; add(Calendar.MONTH, 1); set(Calendar.DAY_OF_MONTH, 1) }.timeInMillis
+                        }) { Text("›") }
+                    }
+                    Row(Modifier.fillMaxWidth()) {
+                        listOf("Sen", "Sel", "Rab", "Kam", "Jum", "Sab", "Min").forEach {
+                            Text(it, modifier = Modifier.weight(1f), color = Color.LightGray, fontSize = 11.sp, textAlign = TextAlign.Center)
+                        }
+                    }
+                    val hari = hariDalamGridBulan(bulanKalender)
+                    hari.chunked(7).forEach { minggu ->
+                        Row(Modifier.fillMaxWidth()) {
+                            minggu.forEach { tanggal ->
+                                Box(Modifier.weight(1f).height(42.dp), contentAlignment = Alignment.Center) {
+                                    if (tanggal == null) {
+                                        Spacer(Modifier.size(30.dp))
+                                    } else {
+                                        val cal = Calendar.getInstance().apply { timeInMillis = tanggal }
+                                        val dipilih = Calendar.getInstance().let { now ->
+                                            now.timeInMillis = waktuAgenda
+                                            now.get(Calendar.YEAR) == cal.get(Calendar.YEAR) &&
+                                                now.get(Calendar.DAY_OF_YEAR) == cal.get(Calendar.DAY_OF_YEAR)
+                                        }
+                                        val adaAgenda = agenda.any { item ->
+                                            val itemCal = Calendar.getInstance().apply { timeInMillis = item.waktu }
+                                            itemCal.get(Calendar.YEAR) == cal.get(Calendar.YEAR) &&
+                                                itemCal.get(Calendar.DAY_OF_YEAR) == cal.get(Calendar.DAY_OF_YEAR)
+                                        }
+                                        Column(
+                                            Modifier.size(34.dp).background(
+                                                if (dipilih) aksen.copy(alpha = 0.25f) else Color.Transparent,
+                                                RoundedCornerShape(12.dp)
+                                            ).clickable { waktuAgenda = tanggal },
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.Center
+                                        ) {
+                                            Text(cal.get(Calendar.DAY_OF_MONTH).toString(), color = if (dipilih) aksen else Color.White, fontSize = 12.sp)
+                                            if (adaAgenda) Box(Modifier.size(4.dp).background(aksen, RoundedCornerShape(50)))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 if (agenda.isEmpty()) Text("Belum ada agenda.", color = Color.LightGray)
                 agenda.forEach { item ->
                     Row(
@@ -249,4 +303,25 @@ fun Fitur42Screen(
         pesanError?.let { Text(it, color = Color(0xFFFCA5A5), fontSize = 12.sp) }
         Spacer(Modifier.height(10.dp))
     }
+}
+
+/** Menghasilkan sel kalender Senin-Minggu untuk bulan yang dipilih. */
+internal fun hariDalamGridBulan(waktuBulan: Long): List<Long?> {
+    val kalender = Calendar.getInstance().apply {
+        timeInMillis = waktuBulan
+        set(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.HOUR_OF_DAY, 12)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val offset = (kalender.get(Calendar.DAY_OF_WEEK) + 5) % 7
+    val jumlahHari = kalender.getActualMaximum(Calendar.DAY_OF_MONTH)
+    val hasil = MutableList<Long?>(offset) { null }
+    repeat(jumlahHari) { index ->
+        val hari = (kalender.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, index + 1) }
+        hasil += hari.timeInMillis
+    }
+    while (hasil.size % 7 != 0) hasil += null
+    return hasil
 }
