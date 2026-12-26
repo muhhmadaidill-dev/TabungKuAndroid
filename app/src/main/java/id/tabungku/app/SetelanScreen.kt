@@ -100,7 +100,7 @@ fun LazyListScope.halamanSetelan(
             BarisKlikSetelan(
                 ikon = Icons.Rounded.Schedule,
                 judul = "Pusat Keuangan",
-                subjudul = "Kalender, utang-piutang, dashboard, dan analisis",
+                subjudul = "Kalender, utang-piutang, dan analisis",
                 onClick = onBukaPusatKeuangan
             )
             GarisHalus()
