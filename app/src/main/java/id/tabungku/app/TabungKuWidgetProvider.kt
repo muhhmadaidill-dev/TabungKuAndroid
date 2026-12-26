@@ -34,7 +34,7 @@ private fun perbaruiWidget(
     appWidgetId: Int
 ) {
     val prefs = context.getSharedPreferences("tabungku", Context.MODE_PRIVATE)
-    val (riwayat, targets) = muatData(prefs)
+    val (riwayat, targets) = muatDataDariDb(context, prefs)
     val pengaturan = muatPengaturan(prefs)
     val saldo = hitungSaldo(riwayat)
     val totalTarget = targets.sumOf { it.nominal }

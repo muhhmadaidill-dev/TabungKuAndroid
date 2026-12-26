@@ -982,19 +982,13 @@ fun muatData(prefs: SharedPreferences): Pair<List<Transaksi>, List<TargetTabunga
     return riwayat to targets
 }
 
-fun simpanData(
-    prefs: SharedPreferences,
-    riwayat: List<Transaksi>,
-    targets: List<TargetTabungan>
-) {
-    val saldo = hitungSaldo(riwayat)
-    val totalTarget = targets.sumOf { it.nominal }
-    prefs.edit()
-        .putString(KEY_RIWAYAT_JSON, riwayatKeJsonArray(riwayat).toString())
-        .putString(KEY_TARGETS_JSON, targetsKeJsonArray(targets).toString())
-        .putLong(KEY_SALDO_LEGACY, saldo)
-        .putLong(KEY_TARGET_LEGACY, totalTarget)
-        .apply()
+/** Hapus salinan riwayat & target dari versi sebelum SQLite dipakai. */
+internal fun hapusSalinanLama(editor: SharedPreferences.Editor) {
+    editor.remove(KEY_RIWAYAT_JSON)
+        .remove(KEY_TARGETS_JSON)
+        .remove(KEY_RIWAYAT_LEGACY)
+        .remove(KEY_SALDO_LEGACY)
+        .remove(KEY_TARGET_LEGACY)
 }
 
 fun hapusSemuaData(prefs: SharedPreferences) {

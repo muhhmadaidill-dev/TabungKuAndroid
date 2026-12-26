@@ -34,7 +34,7 @@ fun Fitur42Screen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val db = remember(context) { TabungKuDbHelper(context.applicationContext) }
+    val db = remember(context) { TabungKuDbHelper.dapatkan(context) }
     var tab by remember { mutableStateOf("Kalender") }
     var agenda by remember { mutableStateOf(emptyList<AgendaKeuangan>()) }
     var utang by remember { mutableStateOf(emptyList<CatatanUtang>()) }
