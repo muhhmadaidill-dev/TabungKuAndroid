@@ -22,7 +22,7 @@ data class HasilVerifikasiPin(
 fun hashPin(pin: String): String {
     val salt = ByteArray(PIN_SALT_BYTES).also { SecureRandom().nextBytes(it) }
     val hasil = turunkanKunciPin(pin.toByteArray(Charsets.UTF_8), salt, PIN_HASH_ITERATIONS)
-    return "${PIN_HASH_PREFIX}\${PIN_HASH_ITERATIONS}\${salt.toHexPin()}\${hasil.toHexPin()}"
+    return listOf(PIN_HASH_PREFIX, PIN_HASH_ITERATIONS.toString(), salt.toHexPin(), hasil.toHexPin()).joinToString(separator = "$")
 }
 
 /**
