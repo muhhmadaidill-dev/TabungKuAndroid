@@ -1095,13 +1095,15 @@ internal fun parseTargetsJson(arr: JSONArray): List<TargetTabungan> =
 data class DataBackupLengkap(
     val riwayat: List<Transaksi>,
     val targets: List<TargetTabungan>,
-    val pengaturan: PengaturanApp? = null
+    val pengaturan: PengaturanApp? = null,
+    val keuangan: List<CatatanUang> = emptyList()
 )
 
 fun eksporJson(
     riwayat: List<Transaksi>,
     targets: List<TargetTabungan>,
-    pengaturan: PengaturanApp? = null
+    pengaturan: PengaturanApp? = null,
+    keuangan: List<CatatanUang> = emptyList()
 ): String {
     val root = JSONObject()
         .put("aplikasi", "TabungKu")
@@ -1109,6 +1111,7 @@ fun eksporJson(
         .put("dieksportPada", System.currentTimeMillis())
         .put("targets", targetsKeJsonArray(targets))
         .put("riwayat", riwayatKeJsonArray(riwayat))
+        .put("keuangan", keuanganKeJson(keuangan))
     if (pengaturan != null) {
         root.put("pengaturan", pengaturanKeJson(pengaturan))
     }
@@ -1133,7 +1136,8 @@ fun imporJsonLengkap(
     return DataBackupLengkap(
         riwayat = parseRiwayatJson(riwayatArr),
         targets = parseTargetsJson(targetsArr),
-        pengaturan = pengaturanHasil
+        pengaturan = pengaturanHasil,
+        keuangan = parseKeuanganJson(root.optJSONArray("keuangan") ?: JSONArray())
     )
 }
 

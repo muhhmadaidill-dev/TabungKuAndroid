@@ -202,6 +202,8 @@ class MainActivity : ComponentActivity() {
             var terkunci by remember {
                 mutableStateOf(pengaturanAwal.kunciPinAktif && pengaturanAwal.pinHash.isNotBlank())
             }
+            var keuangan by remember { mutableStateOf(muatKeuangan(prefs)) }
+            var tampilKeuangan by rememberSaveable { mutableStateOf(false) }
             var tampilKonfeti by remember { mutableStateOf(false) }
 
             val tema = remember(pengaturan.tema) { temaUntuk(pengaturan.tema) }
@@ -463,7 +465,7 @@ class MainActivity : ComponentActivity() {
                 if (uri == null) return@rememberLauncherForActivityResult
                 runCatching {
                     contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(eksporJson(riwayat, targets, pengaturan).toByteArray(Charsets.UTF_8))
+                        out.write(eksporJson(riwayat, targets, pengaturan, keuangan).toByteArray(Charsets.UTF_8))
                     } ?: error("Gagal membuka file.")
                 }.onSuccess { beriTahu("Backup JSON lengkap berhasil disimpan.") }
                     .onFailure { beriTahu("Gagal menyimpan backup: ${it.message}") }
@@ -479,7 +481,7 @@ class MainActivity : ComponentActivity() {
                         Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                     )
                     contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                        out.write(eksporJson(riwayat, targets, pengaturan).toByteArray(Charsets.UTF_8))
+                        out.write(eksporJson(riwayat, targets, pengaturan, keuangan).toByteArray(Charsets.UTF_8))
                     } ?: error("Gagal menulis file auto-backup.")
                 }.onSuccess {
                     ubahPengaturan(
@@ -725,6 +727,17 @@ class MainActivity : ComponentActivity() {
                                                         getarHalus()
                                                         bukaTambahTarget()
                                                     }
+                                                }
+                                            }
+
+                                            item(key = "keuangan") {
+                                                Column(
+                                                    Modifier.fillMaxWidth().kaca(kacaBrush)
+                                                        .clickable { getarHalus(); tampilKeuangan = true }
+                                                        .padding(20.dp)
+                                                ) {
+                                                    Text("💰 Catatan Keuangan", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                                    Text("Pemasukan, pengeluaran, dan scan struk", color = Pudar, fontSize = 13.sp)
                                                 }
                                             }
 
@@ -1380,6 +1393,8 @@ class MainActivity : ComponentActivity() {
                                 TextButton(onClick = {
                                     val (gabungR, gabungT) = gabungData(riwayat, targets, backup.riwayat, backup.targets)
                                     simpanSemua(gabungR, gabungT)
+                                    keuangan = (keuangan + backup.keuangan).distinctBy { it.id }.sortedByDescending { it.waktu }
+                                    simpanKeuangan(prefs, keuangan)
                                     pendingBackup = null
                                     beriTahu("Data digabung: ${gabungR.size} transaksi, ${gabungT.size} target.")
                                 }) { Text("Gabung (Merge)", fontWeight = FontWeight.Bold) }
@@ -1387,6 +1402,8 @@ class MainActivity : ComponentActivity() {
                             dismissButton = {
                                 TextButton(onClick = {
                                     simpanSemua(backup.riwayat, backup.targets)
+                                    keuangan = backup.keuangan
+                                    simpanKeuangan(prefs, keuangan)
                                     backup.pengaturan?.let { ubahPengaturan(it) }
                                     pendingBackup = null
                                     beriTahu("Backup dipulihkan (timpa): ${backup.riwayat.size} transaksi, ${backup.targets.size} target.")
@@ -1617,6 +1634,8 @@ class MainActivity : ComponentActivity() {
                                 TextButton(onClick = {
                                     tampilKonfirmasiReset = false
                                     hapusSemuaDataDb(this@MainActivity, prefs)
+                                    keuangan = emptyList()
+                                    simpanKeuangan(prefs, keuangan)
                                     riwayat = emptyList()
                                     targets = emptyList()
                                     filterTarget = null
@@ -1629,6 +1648,17 @@ class MainActivity : ComponentActivity() {
                             dismissButton = {
                                 TextButton(onClick = { tampilKonfirmasiReset = false }) { Text("Batal") }
                             }
+                        )
+                    }
+
+                    if (tampilKeuangan && !terkunci) {
+                        LayarKeuangan(
+                            daftar = keuangan,
+                            onUbah = { keuangan = it; simpanKeuangan(prefs, it) },
+                            sembunyikan = pengaturan.sembunyikanSaldo,
+                            latar = tema.latarBrush,
+                            aksen = aksen,
+                            onTutup = { tampilKeuangan = false }
                         )
                     }
 
@@ -1883,7 +1913,7 @@ private fun TagKecil(teks: String, latar: Color, warnaTeks: Color) {
 }
 
 @Composable
-private fun Bilah(progres: Float, aksen: Color) {
+internal fun Bilah(progres: Float, aksen: Color) {
     Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Color(0x33FFFFFF))) {
         Box(Modifier.fillMaxWidth(progres).fillMaxHeight().background(aksen))
     }
