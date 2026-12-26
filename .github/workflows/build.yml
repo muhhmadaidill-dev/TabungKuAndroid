@@ -34,6 +34,9 @@ jobs:
       - name: Unit test
         run: gradle testDebugUnitTest
 
+      - name: Compile Baseline Profile generator
+        run: gradle :baselineprofile:assembleDebug
+
       - name: Generate Baseline Profile on managed emulator
         if: github.event_name != 'pull_request'
         run: gradle :app:generateBaselineProfile
