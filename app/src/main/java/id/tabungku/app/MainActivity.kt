@@ -174,7 +174,7 @@ class MainActivity : ComponentActivity() {
             var targets by remember { mutableStateOf(emptyList<TargetTabungan>()) }
             var pengaturan by remember { mutableStateOf(PengaturanApp()) }
             var terkunci by remember { mutableStateOf(false) }
-            var keuangan by remember { mutableStateOf(emptyList<KeuanganItem>()) }
+            var keuangan by remember { mutableStateOf(emptyList<CatatanUang>()) }
             var dataSiap by remember { mutableStateOf(false) }
             var gagalMuatData by remember { mutableStateOf<String?>(null) }
 
