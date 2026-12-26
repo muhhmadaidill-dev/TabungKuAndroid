@@ -1,5 +1,6 @@
 package id.tabungku.app
 
+import androidx.activity.compose.BackHandler
 import android.Manifest
 import android.app.Activity
 import android.app.KeyguardManager
@@ -759,19 +760,6 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
 
-                                            item(key = "fitur42_entry") {
-                                                Column(
-                                                    Modifier.fillMaxWidth().kaca(kacaBrush)
-                                                        .clickable { getarHalus(); halaman = "Fitur v4.2" }
-                                                        .padding(18.dp)
-                                                ) {
-                                                    Text("✨ Fitur Baru v4.2", color = aksen, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                                    Text("Kalender keuangan • Utang & piutang • Dashboard kustom • Analisis pintar", color = Pudar, fontSize = 12.sp)
-                                                    Spacer(Modifier.height(8.dp))
-                                                    Text("Buka pusat fitur  →", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                                                }
-                                            }
-
                                             item(key = "keuangan") {
                                                 Column(
                                                     Modifier.fillMaxWidth().kaca(kacaBrush)
@@ -1097,6 +1085,7 @@ class MainActivity : ComponentActivity() {
 
                                         "Setelan" -> {
                                             halamanSetelan(
+                                                onBukaPusatKeuangan = { getarHalus(); halaman = "Fitur v4.2" },
                                                 pengaturan = pengaturan,
                                                 tema = tema,
                                                 perangkatPunyaKunciLayar = perangkatPunyaKunciLayar,
@@ -1200,8 +1189,11 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
+                            // Pusat Keuangan dibuka dari Setelan, jadi tombol kembali pulang ke sana
+                            BackHandler(enabled = halaman == "Fitur v4.2") { halaman = "Setelan" }
+
                             MenuKacaBawah(
-                                halaman = halaman,
+                                halaman = if (halaman == "Fitur v4.2") "Setelan" else halaman,
                                 dasarBrush = menuDasarBrush,
                                 pillFillBrush = pillFillBrush,
                                 pillBorderBrush = pillBorderBrush,
