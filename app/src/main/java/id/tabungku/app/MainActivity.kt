@@ -759,6 +759,19 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
 
+                                            item(key = "fitur42_entry") {
+                                                Column(
+                                                    Modifier.fillMaxWidth().kaca(kacaBrush)
+                                                        .clickable { getarHalus(); halaman = "Fitur v4.2" }
+                                                        .padding(18.dp)
+                                                ) {
+                                                    Text("✨ Fitur Baru v4.2", color = aksen, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                                    Text("Kalender keuangan • Utang & piutang • Dashboard kustom • Analisis pintar", color = Pudar, fontSize = 12.sp)
+                                                    Spacer(Modifier.height(8.dp))
+                                                    Text("Buka pusat fitur  →", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                                }
+                                            }
+
                                             item(key = "keuangan") {
                                                 Column(
                                                     Modifier.fillMaxWidth().kaca(kacaBrush)
@@ -1068,6 +1081,17 @@ class MainActivity : ComponentActivity() {
                                                         onHapus = { hapusTransaksiDenganUndo(item) }
                                                     )
                                                 }
+                                            }
+                                        }
+
+                                        "Fitur v4.2" -> {
+                                            item(key = "fitur42_screen") {
+                                                Fitur42Screen(
+                                                    transaksi = riwayat,
+                                                    aksen = aksen,
+                                                    kacaBrush = kacaBrush,
+                                                    formatNominal = { tampilNominal(it, pengaturan.sembunyikanSaldo) }
+                                                )
                                             }
                                         }
 
