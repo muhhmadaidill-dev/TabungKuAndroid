@@ -461,7 +461,7 @@ fun LazyListScope.halamanSetelan(
                     Text("By Muhammad Aidil", color = Color(0xB3FFFFFF), fontSize = 12.sp)
                 }
                 Text(
-                    "v4.0",
+                    "v4.2",
                     color = tema.aksen,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
