@@ -25,6 +25,19 @@ android {
         versionName = "4.1"
     }
 
+    // Kunci rilis tetap dari GitHub Secrets; tanpa itu dipakai kunci debug
+    val berkasKunci = System.getenv("KUNCI_BERKAS")
+    signingConfigs {
+        if (!berkasKunci.isNullOrBlank()) {
+            create("rilis") {
+                storeFile = file(berkasKunci)
+                storePassword = System.getenv("KUNCI_SANDI")
+                keyAlias = "tabungku"
+                keyPassword = System.getenv("KUNCI_SANDI")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -33,8 +46,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Gunakan keystore rilis via environment/properties bila tersedia; fallback debug untuk build lokal
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("rilis") ?: signingConfigs.getByName("debug")
         }
     }
 

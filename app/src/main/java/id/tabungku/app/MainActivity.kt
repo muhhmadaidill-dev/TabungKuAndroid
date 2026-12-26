@@ -738,7 +738,11 @@ class MainActivity : ComponentActivity() {
                                                         .padding(20.dp)
                                                 ) {
                                                     Text("💰 Catatan Keuangan", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                                    val bulan = remember(keuangan) { ringkasBulan(keuangan, 0) }
                                                     Text("Pemasukan, pengeluaran, dan scan struk", color = Pudar, fontSize = 13.sp)
+                                                    Spacer(Modifier.height(8.dp))
+                                                    Text("Masuk ${tampilNominal(bulan.masuk, pengaturan.sembunyikanSaldo)}", color = HijauMuda, fontSize = 13.sp)
+                                                    Text("Keluar ${tampilNominal(bulan.keluar, pengaturan.sembunyikanSaldo)}", color = MerahMuda, fontSize = 13.sp)
                                                 }
                                             }
 
@@ -1636,6 +1640,7 @@ class MainActivity : ComponentActivity() {
                                     tampilKonfirmasiReset = false
                                     hapusSemuaDataDb(this@MainActivity, prefs)
                                     keuangan = emptyList()
+                                    hapusSemuaFotoStruk(this@MainActivity)
                                     simpanKeuangan(prefs, keuangan)
                                     riwayat = emptyList()
                                     targets = emptyList()
@@ -1656,6 +1661,10 @@ class MainActivity : ComponentActivity() {
                         LayarKeuangan(
                             daftar = keuangan,
                             onUbah = { keuangan = it; simpanKeuangan(prefs, it) },
+                            budget = pengaturan.budgetBulanan,
+                            onUbahBudget = { ubahPengaturan(pengaturan.copy(budgetBulanan = it)) },
+                            saldoTabungan = saldo,
+                            onNabung = { tampilKeuangan = false; bukaTambahTransaksi("Tambah") },
                             sembunyikan = pengaturan.sembunyikanSaldo,
                             latar = tema.latarBrush,
                             aksen = aksen,

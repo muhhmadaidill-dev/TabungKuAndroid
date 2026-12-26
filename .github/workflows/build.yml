@@ -29,7 +29,20 @@ jobs:
       - name: Unit test
         run: gradle testDebugUnitTest
 
+      - name: Siapkan kunci rilis
+        env:
+          KUNCI_BASE64: ${{ secrets.KUNCI_BASE64 }}
+        run: |
+          if [ -n "$KUNCI_BASE64" ]; then
+            echo "$KUNCI_BASE64" | base64 -d > "$RUNNER_TEMP/rilis.p12"
+            echo "KUNCI_BERKAS=$RUNNER_TEMP/rilis.p12" >> "$GITHUB_ENV"
+          else
+            echo "::warning::KUNCI_BASE64 belum diatur, APK memakai kunci debug"
+          fi
+
       - name: Build APK
+        env:
+          KUNCI_SANDI: ${{ secrets.KUNCI_SANDI }}
         run: gradle assembleRelease
 
       - name: Upload APK

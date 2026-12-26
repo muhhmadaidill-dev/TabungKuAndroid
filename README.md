@@ -1,8 +1,19 @@
-# TabungKu (Android) — v4.0
+# TabungKu (Android) — v4.1
+
+**[⬇️ Unduh APK](https://github.com/muhhmadaidill-dev/TabungKuAndroid/releases/latest/download/TabungKu.apk)** · [Situs](https://muhhmadaidill-dev.github.io/TabungKu.Web/) · [Kebijakan Privasi](PRIVACY.md)
+
+<p>
+<img src="https://muhhmadaidill-dev.github.io/TabungKu.Web/beranda.jpg" width="200" alt="Beranda">
+<img src="https://muhhmadaidill-dev.github.io/TabungKu.Web/target.jpg" width="200" alt="Target">
+<img src="https://muhhmadaidill-dev.github.io/TabungKu.Web/riwayat.jpg" width="200" alt="Riwayat">
+<img src="https://muhhmadaidill-dev.github.io/TabungKu.Web/setelan.jpg" width="200" alt="Setelan">
+</p>
 
 Aplikasi pencatat tabungan pribadi offline dengan tampilan *glassmorphism* modern berbasis Kotlin & Jetpack Compose.
 
 ## Fitur Utama
+- **Catatan Keuangan** — pemasukan dan pengeluaran, riwayat per bulan, anggaran bulanan, grafik 7 hari, rincian kategori, serta ekspor CSV dan PDF.
+- **Scan Struk** — total dibaca dari foto struk lalu diperiksa sebelum disimpan (memakai Google Play services; unduhan pertama butuh internet).
 - **Multi-Dompet / Sumber Dana** — pisahkan saldo di *Tunai, BCA, GoPay, DANA, OVO*, atau tambahkan dompet kustom.
 - **Multi-Target Tabungan** — lengkap dengan emoji, tenggat waktu (deadline), progres bar, animasi konfeti saat tercapai, dan transfer antar target.
 - **Alokasi Otomatis (Split Nabung)** — simpan aturan pembagian persentase berdasarkan kategori (misal: *Gaji* → 50% Dana Darurat, 50% Liburan) dan terapkan 1 tap saat menabung.
@@ -37,3 +48,9 @@ gradle testDebugUnitTest
 
 ## Catatan
 Ini adalah aplikasi pencatat tabungan **offline** pribadi, bukan aplikasi bank. Aplikasi tidak terhubung ke rekening dan tidak memproses pembayaran. Buat cadangan data secara berkala.
+
+## Kunci Rilis
+Agar pembaruan bisa dipasang di atas versi lama, atur dua *secret* di **Settings → Secrets and variables → Actions**: `KUNCI_BASE64` (file kunci PKCS12 dalam base64, alias `tabungku`) dan `KUNCI_SANDI`. Jangan pernah memasukkan file kunci ke repo.
+
+## Lisensi
+[MIT](LICENSE)

@@ -1,5 +1,18 @@
 package id.tabungku.app
 
+import android.app.DatePickerDialog
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.pdf.PdfDocument
+import android.media.ExifInterface
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.style.TextAlign
+import java.io.OutputStream
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
@@ -47,7 +60,8 @@ data class CatatanUang(
     val jumlah: Long,
     val kategori: String,
     val catatan: String = "",
-    val waktu: Long = System.currentTimeMillis()
+    val waktu: Long = System.currentTimeMillis(),
+    val foto: String = ""
 )
 
 private const val KUNCI_KEUANGAN = "keuangan"
@@ -58,7 +72,7 @@ internal fun keuanganKeJson(daftar: List<CatatanUang>): JSONArray = JSONArray().
     daftar.forEach {
         put(
             JSONObject().put("id", it.id).put("masuk", it.masuk).put("jumlah", it.jumlah)
-                .put("kategori", it.kategori).put("catatan", it.catatan).put("waktu", it.waktu)
+                .put("kategori", it.kategori).put("catatan", it.catatan).put("waktu", it.waktu).put("foto", it.foto)
         )
     }
 }
@@ -73,7 +87,8 @@ internal fun parseKeuanganJson(arr: JSONArray): List<CatatanUang> = (0 until arr
         jumlah = jumlah,
         kategori = o.optString("kategori").ifBlank { "Lainnya" },
         catatan = o.optString("catatan"),
-        waktu = o.optLong("waktu", System.currentTimeMillis())
+        waktu = o.optLong("waktu", System.currentTimeMillis()),
+        foto = o.optString("foto")
     )
 }
 
@@ -83,6 +98,114 @@ fun muatKeuangan(prefs: SharedPreferences): List<CatatanUang> = runCatching {
 
 fun simpanKeuangan(prefs: SharedPreferences, daftar: List<CatatanUang>) {
     prefs.edit().putString(KUNCI_KEUANGAN, keuanganKeJson(daftar).toString()).apply()
+}
+
+data class RingkasanBulan(
+    val catatan: List<CatatanUang>,
+    val masuk: Long,
+    val keluar: Long,
+    val keluarPerKategori: List<Pair<String, Long>>,
+    val terbesar: CatatanUang?
+)
+
+/** Awal bulan, digeser [geser] bulan dari [kini] (0 = bulan ini, -1 = bulan lalu). */
+internal fun awalBulan(geser: Int, kini: Long = System.currentTimeMillis()): Long = Calendar.getInstance().apply {
+    timeInMillis = kini
+    set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0)
+    set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    add(Calendar.MONTH, geser)
+}.timeInMillis
+
+internal fun ringkasBulan(daftar: List<CatatanUang>, geser: Int, kini: Long = System.currentTimeMillis()): RingkasanBulan {
+    val mulai = awalBulan(geser, kini)
+    val akhir = awalBulan(geser + 1, kini)
+    val isi = daftar.filter { it.waktu >= mulai && it.waktu < akhir }.sortedByDescending { it.waktu }
+    val keluar = isi.filterNot { it.masuk }
+    return RingkasanBulan(
+        catatan = isi,
+        masuk = isi.filter { it.masuk }.sumOf { it.jumlah },
+        keluar = keluar.sumOf { it.jumlah },
+        keluarPerKategori = keluar.groupBy { it.kategori }.map { e -> e.key to e.value.sumOf { it.jumlah } }
+            .sortedByDescending { it.second },
+        terbesar = keluar.maxByOrNull { it.jumlah }
+    )
+}
+
+/** Pengeluaran 7 hari terakhir, urut dari yang paling lama sampai hari ini. */
+internal fun keluarTujuhHari(daftar: List<CatatanUang>, kini: Long = System.currentTimeMillis()): List<Long> {
+    val batas = (-6..1).map { geser ->
+        Calendar.getInstance().apply {
+            timeInMillis = kini
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, geser)
+        }.timeInMillis
+    }
+    return (0 until 7).map { i -> daftar.filter { !it.masuk && it.waktu >= batas[i] && it.waktu < batas[i + 1] }.sumOf { it.jumlah } }
+}
+
+internal fun keuanganKeCsv(daftar: List<CatatanUang>): String {
+    val format = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+    fun aman(v: String): String {
+        // Cegah teks dianggap rumus oleh Excel/Sheets
+        val isi = if (v.firstOrNull() in listOf('=', '+', '-', '@')) "'$v" else v
+        return "\"" + isi.replace("\"", "\"\"") + "\""
+    }
+    return buildString {
+        append("tanggal,jenis,kategori,nominal,catatan\n")
+        daftar.sortedBy { it.waktu }.forEach {
+            append(format.format(Date(it.waktu))).append(',').append(if (it.masuk) "Masuk" else "Keluar").append(',')
+                .append(aman(it.kategori)).append(',').append(it.jumlah).append(',').append(aman(it.catatan)).append('\n')
+        }
+    }
+}
+
+private fun tulisPdf(keluaran: OutputStream, judul: String, r: RingkasanBulan) {
+    val dok = PdfDocument()
+    val kuas = Paint().apply { textSize = 11f; isAntiAlias = true }
+    val tanggal = SimpleDateFormat("d MMM", Locale("in", "ID"))
+    val baris = listOf("Pemasukan: ${rupiah(r.masuk)}", "Pengeluaran: ${rupiah(r.keluar)}", "") +
+        r.catatan.map {
+            "${tanggal.format(Date(it.waktu))}   ${if (it.masuk) "+" else "-"} ${rupiah(it.jumlah)}   ${it.kategori}   ${it.catatan.take(40)}"
+        }
+    baris.chunked(44).forEachIndexed { nomor, isi ->
+        val halaman = dok.startPage(PdfDocument.PageInfo.Builder(595, 842, nomor + 1).create())
+        kuas.textSize = 18f
+        halaman.canvas.drawText(judul, 40f, 50f, kuas)
+        kuas.textSize = 11f
+        isi.forEachIndexed { i, teks -> halaman.canvas.drawText(teks, 40f, 84f + i * 16f, kuas) }
+        dok.finishPage(halaman)
+    }
+    dok.writeTo(keluaran)
+    dok.close()
+}
+
+private fun folderFoto(context: Context) = File(context.filesDir, "struk_keuangan")
+
+/** Simpan salinan kecil foto struk di penyimpanan aplikasi. */
+private fun simpanFotoStruk(context: Context, uri: Uri): String = runCatching {
+    val ukur = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, ukur) }
+    var skala = 1
+    while (maxOf(ukur.outWidth, ukur.outHeight) / skala > 1600) skala *= 2
+    var gambar = context.contentResolver.openInputStream(uri)?.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = skala })
+    } ?: return ""
+    // Putar sesuai orientasi kamera
+    val derajat = context.contentResolver.openInputStream(uri)?.use {
+        when (ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
+            6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f
+        }
+    } ?: 0f
+    if (derajat != 0f) {
+        gambar = Bitmap.createBitmap(gambar, 0, 0, gambar.width, gambar.height, Matrix().apply { postRotate(derajat) }, true)
+    }
+    val berkas = File(folderFoto(context).apply { mkdirs() }, "${UUID.randomUUID()}.jpg")
+    berkas.outputStream().use { gambar.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+    berkas.name
+}.getOrDefault("")
+
+fun hapusSemuaFotoStruk(context: Context) {
+    folderFoto(context).listFiles()?.forEach { it.delete() }
 }
 
 private val POLA_ANGKA = Regex("""\d{1,3}(?:[.,]\d{3})+(?:[.,]\d{2})?(?!\d)|(?<![\d.,])\d{3,9}(?![\d.,])""")
@@ -138,6 +261,10 @@ private fun bacaStruk(context: Context, uri: Uri, selesai: (List<String>?) -> Un
 fun LayarKeuangan(
     daftar: List<CatatanUang>,
     onUbah: (List<CatatanUang>) -> Unit,
+    budget: Long,
+    onUbahBudget: (Long) -> Unit,
+    saldoTabungan: Long,
+    onNabung: () -> Unit,
     sembunyikan: Boolean,
     latar: androidx.compose.ui.graphics.Brush,
     aksen: Color,
@@ -145,21 +272,40 @@ fun LayarKeuangan(
 ) {
     val context = LocalContext.current
     var formTampil by rememberSaveable { mutableStateOf(false) }
+    var idEdit by rememberSaveable { mutableStateOf("") }
     var masuk by rememberSaveable { mutableStateOf(false) }
     var nominal by rememberSaveable { mutableStateOf("") }
     var kategori by rememberSaveable { mutableStateOf(UANG_KELUAR.first()) }
     var catatan by rememberSaveable { mutableStateOf("") }
+    var foto by rememberSaveable { mutableStateOf("") }
+    var waktu by rememberSaveable { mutableStateOf(0L) }
     var pesan by rememberSaveable { mutableStateOf("") }
     var memindai by remember { mutableStateOf(false) }
     var fotoUri by rememberSaveable { mutableStateOf("") }
-    var hapus by remember { mutableStateOf<CatatanUang?>(null) }
+    var geser by rememberSaveable { mutableStateOf(0) }
+    var cari by rememberSaveable { mutableStateOf("") }
+    var formBudget by rememberSaveable { mutableStateOf(false) }
+    var lihatFoto by rememberSaveable { mutableStateOf("") }
+    var konfirmasiHapus by rememberSaveable { mutableStateOf(false) }
 
-    BackHandler { if (formTampil) formTampil = false else onTutup() }
+    fun buangFotoBaru() {
+        if (foto.isNotEmpty() && daftar.none { it.foto == foto }) File(folderFoto(context), foto).delete()
+    }
+    fun tutupForm() {
+        buangFotoBaru(); formTampil = false
+    }
+
+    BackHandler { if (formTampil) tutupForm() else onTutup() }
 
     fun bukaForm(pemasukan: Boolean) {
-        masuk = pemasukan
+        idEdit = ""; masuk = pemasukan
         kategori = (if (pemasukan) UANG_MASUK else UANG_KELUAR).first()
-        nominal = ""; catatan = ""; pesan = ""; formTampil = true
+        nominal = ""; catatan = ""; foto = ""; pesan = ""; waktu = System.currentTimeMillis(); formTampil = true
+    }
+
+    fun bukaEdit(c: CatatanUang) {
+        idEdit = c.id; masuk = c.masuk; kategori = c.kategori; nominal = c.jumlah.toString()
+        catatan = c.catatan; foto = c.foto; pesan = ""; waktu = c.waktu; konfirmasiHapus = false; formTampil = true
     }
 
     fun pindai(uri: Uri) {
@@ -168,6 +314,7 @@ fun LayarKeuangan(
             memindai = false
             bukaForm(false)
             kategori = "Belanja"
+            foto = simpanFotoStruk(context, uri)
             val total = baris?.let { tebakTotalStruk(it) }
             if (total != null) nominal = total.toString()
             catatan = baris?.firstOrNull { b -> b.count { it.isLetter() } >= 4 }?.take(40).orEmpty()
@@ -186,20 +333,30 @@ fun LayarKeuangan(
         if (uri != null) pindai(uri)
     }
 
-    val awalBulan = remember(daftar) {
-        Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
+    val r = remember(daftar, geser) { ringkasBulan(daftar, geser) }
+    val lalu = remember(daftar, geser) { ringkasBulan(daftar, geser - 1) }
+    val mingguan = remember(daftar) { keluarTujuhHari(daftar) }
+    val namaBulan = SimpleDateFormat("MMMM yyyy", Locale("in", "ID")).format(Date(awalBulan(geser)))
+
+    fun ekspor(uri: Uri?, tulis: (OutputStream) -> Unit) {
+        if (uri == null) return
+        val berhasil = runCatching { context.contentResolver.openOutputStream(uri)!!.use(tulis) }.isSuccess
+        Toast.makeText(context, if (berhasil) "File tersimpan." else "Gagal menyimpan file.", Toast.LENGTH_SHORT).show()
     }
-    val bulanIni = daftar.filter { it.waktu >= awalBulan }
-    val totalMasuk = bulanIni.filter { it.masuk }.sumOf { it.jumlah }
-    val totalKeluar = bulanIni.filterNot { it.masuk }.sumOf { it.jumlah }
-    val perKategori = bulanIni.filterNot { it.masuk }.groupBy { it.kategori }
-        .mapValues { e -> e.value.sumOf { it.jumlah } }.entries.sortedByDescending { it.value }
+    val simpanCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        ekspor(uri) { it.write(keuanganKeCsv(r.catatan).toByteArray(Charsets.UTF_8)) }
+    }
+    val simpanPdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        ekspor(uri) { tulisPdf(it, "Keuangan $namaBulan", r) }
+    }
+
     val pudar = Color(0xB8FFFFFF)
+    val hijau = Color(0xFF6EE7B7)
+    val merah = Color(0xFFFCA5A5)
     val kartu = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color(0x24FFFFFF)).padding(18.dp)
     val tanggal = remember { SimpleDateFormat("d MMM, HH:mm", Locale("in", "ID")) }
+    fun uang(n: Long) = tampilNominal(n, sembunyikan)
+    val terlihat = r.catatan.filter { cari.isBlank() || it.kategori.contains(cari, true) || it.catatan.contains(cari, true) }
 
     // clickable kosong: cegah sentuhan menembus ke layar di belakang
     Box(Modifier.fillMaxSize().background(latar).clickable(enabled = true, onClick = {}).safeDrawingPadding()) {
@@ -216,20 +373,96 @@ fun LayarKeuangan(
                 }
             }
             item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { geser-- }) { Text("‹", color = aksen, fontSize = 24.sp) }
+                    Text(namaBulan, color = Color.White, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { geser++ }, enabled = geser < 0) { Text("›", color = if (geser < 0) aksen else pudar, fontSize = 24.sp) }
+                }
+            }
+            item {
                 Column(kartu) {
-                    Text("Sisa bulan ini", color = pudar)
+                    Text("Sisa bulan ini".takeIf { geser == 0 } ?: "Sisa bulan $namaBulan", color = pudar)
                     Text(
-                        (if (totalMasuk < totalKeluar && !sembunyikan) "− " else "") +
-                            tampilNominal(kotlin.math.abs(totalMasuk - totalKeluar), sembunyikan),
+                        (if (r.masuk < r.keluar && !sembunyikan) "− " else "") + uang(kotlin.math.abs(r.masuk - r.keluar)),
                         color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Bold
                     )
-                    Text("Masuk ${tampilNominal(totalMasuk, sembunyikan)}", color = Color(0xFF6EE7B7), fontSize = 13.sp)
-                    Text("Keluar ${tampilNominal(totalKeluar, sembunyikan)}", color = Color(0xFFFCA5A5), fontSize = 13.sp)
-                    perKategori.take(4).forEach { (nama, jumlah) ->
-                        Spacer(Modifier.height(10.dp))
-                        Row { Text(nama, color = pudar, fontSize = 13.sp, modifier = Modifier.weight(1f)); Text(tampilNominal(jumlah, sembunyikan), color = Color.White, fontSize = 13.sp) }
-                        Bilah((jumlah.toFloat() / totalKeluar.coerceAtLeast(1L)).coerceIn(0f, 1f), aksen)
+                    Text("Masuk ${uang(r.masuk)}", color = hijau, fontSize = 13.sp)
+                    Text("Keluar ${uang(r.keluar)}", color = merah, fontSize = 13.sp)
+                    if (lalu.keluar > 0 && !sembunyikan) {
+                        val beda = (r.keluar - lalu.keluar) * 100 / lalu.keluar
+                        Text(
+                            "Pengeluaran ${if (beda > 0) "naik $beda%" else "turun ${-beda}%"} dari bulan sebelumnya",
+                            color = pudar, fontSize = 12.sp
+                        )
                     }
+                }
+            }
+            item {
+                Column(kartu.clickable { formBudget = true }) {
+                    Text("Anggaran bulanan", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    if (budget <= 0L) {
+                        Text("Ketuk untuk mengatur batas pengeluaran.", color = pudar, fontSize = 13.sp)
+                    } else {
+                        Spacer(Modifier.height(8.dp))
+                        Bilah((r.keluar.toFloat() / budget).coerceIn(0f, 1f), if (r.keluar > budget) merah else aksen)
+                        Spacer(Modifier.height(6.dp))
+                        val sisaHari = Calendar.getInstance().let { it.getActualMaximum(Calendar.DAY_OF_MONTH) - it.get(Calendar.DAY_OF_MONTH) + 1 }
+                        Text(
+                            when {
+                                r.keluar > budget -> "⚠️ Lewat ${uang(r.keluar - budget)} dari ${uang(budget)}"
+                                r.keluar * 100 >= budget * 80 -> "⚠️ Sudah ${r.keluar * 100 / budget}% dari ${uang(budget)}"
+                                else -> "Terpakai ${uang(r.keluar)} dari ${uang(budget)}"
+                            },
+                            color = if (r.keluar * 100 >= budget * 80) merah else pudar, fontSize = 13.sp
+                        )
+                        if (geser == 0 && r.keluar < budget) {
+                            Text("Aman dipakai ${uang((budget - r.keluar) / sisaHari)} per hari", color = hijau, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+            if (geser == 0) item {
+                Column(kartu) {
+                    Text("Pengeluaran 7 hari", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Rata-rata ${uang(mingguan.sum() / 7)} per hari", color = pudar, fontSize = 12.sp)
+                    Spacer(Modifier.height(10.dp))
+                    val puncak = mingguan.max().coerceAtLeast(1L)
+                    val hari = SimpleDateFormat("EEE", Locale("in", "ID"))
+                    Row(Modifier.fillMaxWidth().height(110.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
+                        mingguan.forEachIndexed { i, nilai ->
+                            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                                Box(
+                                    Modifier.fillMaxWidth().height((4 + 80 * nilai / puncak).toInt().dp)
+                                        .clip(RoundedCornerShape(8.dp)).background(if (i == 6) aksen else Color(0x66FFFFFF))
+                                )
+                                Text(hari.format(Date(System.currentTimeMillis() - (6 - i) * 86_400_000L)), color = pudar, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+            }
+            if (r.keluarPerKategori.isNotEmpty()) item {
+                Column(kartu) {
+                    Text("Per kategori", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    r.keluarPerKategori.forEach { (nama, jumlah) ->
+                        Spacer(Modifier.height(10.dp))
+                        Row {
+                            Text("$nama • ${jumlah * 100 / r.keluar.coerceAtLeast(1L)}%", color = pudar, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                            Text(uang(jumlah), color = Color.White, fontSize = 13.sp)
+                        }
+                        Bilah((jumlah.toFloat() / r.keluar.coerceAtLeast(1L)).coerceIn(0f, 1f), aksen)
+                    }
+                    r.terbesar?.let {
+                        Spacer(Modifier.height(10.dp))
+                        Text("Pengeluaran terbesar: ${it.kategori} ${uang(it.jumlah)}", color = pudar, fontSize = 12.sp)
+                    }
+                }
+            }
+            if (geser == 0 && r.masuk > r.keluar) item {
+                Column(kartu) {
+                    Text("Ada sisa ${uang(r.masuk - r.keluar)}", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("Total tabunganmu ${uang(saldoTabungan)}", color = pudar, fontSize = 13.sp)
+                    TextButton(onClick = onNabung) { Text("Tabung sekarang ›", color = aksen, fontWeight = FontWeight.Bold) }
                 }
             }
             item {
@@ -258,20 +491,31 @@ fun LayarKeuangan(
                     }
                 }
             }
-            if (daftar.isEmpty()) item { Text("Belum ada catatan. Mulai dari pengeluaran hari ini.", color = pudar) }
-            items(daftar, key = { it.id }) { c ->
-                Row(kartu.clickable { hapus = c }, verticalAlignment = Alignment.CenterVertically) {
+            if (r.catatan.isNotEmpty()) item {
+                Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        TextButton(onClick = { simpanCsv.launch("Keuangan $namaBulan.csv") }) { Text("Ekspor CSV", color = aksen) }
+                        TextButton(onClick = { simpanPdf.launch("Keuangan $namaBulan.pdf") }) { Text("Ekspor PDF", color = aksen) }
+                    }
+                    OutlinedTextField(
+                        value = cari, onValueChange = { cari = it },
+                        label = { Text("Cari catatan atau kategori", color = pudar) },
+                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White),
+                        singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            if (terlihat.isEmpty()) item { Text("Tidak ada catatan.", color = pudar) }
+            items(terlihat, key = { it.id }) { c ->
+                Row(kartu.clickable { bukaEdit(c) }, verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(c.kategori, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(c.kategori + if (c.foto.isNotEmpty()) " 🧾" else "", color = Color.White, fontWeight = FontWeight.SemiBold)
                         Text(
                             listOf(tanggal.format(Date(c.waktu)), c.catatan).filter { it.isNotBlank() }.joinToString(" • "),
                             color = pudar, fontSize = 12.sp
                         )
                     }
-                    Text(
-                        (if (c.masuk) "+ " else "− ") + tampilNominal(c.jumlah, sembunyikan),
-                        color = if (c.masuk) Color(0xFF6EE7B7) else Color(0xFFFCA5A5), fontWeight = FontWeight.Bold
-                    )
+                    Text((if (c.masuk) "+ " else "− ") + uang(c.jumlah), color = if (c.masuk) hijau else merah, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -279,10 +523,10 @@ fun LayarKeuangan(
 
     if (formTampil) {
         AlertDialog(
-            onDismissRequest = { formTampil = false },
-            title = { Text(if (masuk) "Catat Pemasukan" else "Catat Pengeluaran") },
+            onDismissRequest = { tutupForm() },
+            title = { Text((if (idEdit.isEmpty()) "Catat " else "Ubah ") + if (masuk) "Pemasukan" else "Pengeluaran") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (pesan.isNotEmpty()) Text(pesan, fontSize = 13.sp)
                     OutlinedTextField(
                         value = nominal,
@@ -298,28 +542,64 @@ fun LayarKeuangan(
                         }
                     }
                     OutlinedTextField(value = catatan, onValueChange = { catatan = it.take(60) }, label = { Text("Catatan") }, singleLine = true)
+                    TextButton(onClick = {
+                        val kal = Calendar.getInstance().apply { timeInMillis = waktu }
+                        DatePickerDialog(context, { _, t, b, h ->
+                            kal.set(t, b, h); waktu = kal.timeInMillis
+                        }, kal.get(Calendar.YEAR), kal.get(Calendar.MONTH), kal.get(Calendar.DAY_OF_MONTH)).show()
+                    }) { Text("📅 " + tanggal.format(Date(waktu))) }
+                    if (foto.isNotEmpty()) TextButton(onClick = { lihatFoto = foto }) { Text("🧾 Lihat foto struk") }
+                    if (idEdit.isNotEmpty()) TextButton(onClick = {
+                        if (!konfirmasiHapus) konfirmasiHapus = true else {
+                            daftar.firstOrNull { it.id == idEdit }?.foto?.takeIf { it.isNotEmpty() }?.let { File(folderFoto(context), it).delete() }
+                            onUbah(daftar.filterNot { it.id == idEdit }); formTampil = false
+                        }
+                    }) { Text(if (konfirmasiHapus) "Ketuk sekali lagi untuk menghapus" else "Hapus catatan", color = Color(0xFFB3261E)) }
                 }
             },
             confirmButton = {
                 TextButton(
                     enabled = (nominal.toLongOrNull() ?: 0L) > 0L,
                     onClick = {
-                        onUbah(listOf(CatatanUang(masuk = masuk, jumlah = nominal.toLong(), kategori = kategori, catatan = catatan.trim())) + daftar)
+                        val baru = CatatanUang(
+                            id = idEdit.ifEmpty { UUID.randomUUID().toString() }, masuk = masuk, jumlah = nominal.toLong(),
+                            kategori = kategori, catatan = catatan.trim(), waktu = waktu, foto = foto
+                        )
+                        onUbah((daftar.filterNot { it.id == baru.id } + baru).sortedByDescending { it.waktu })
                         formTampil = false
                     }
                 ) { Text("Simpan") }
             },
-            dismissButton = { TextButton(onClick = { formTampil = false }) { Text("Batal") } }
+            dismissButton = { TextButton(onClick = { tutupForm() }) { Text("Batal") } }
         )
     }
 
-    hapus?.let { c ->
+    if (lihatFoto.isNotEmpty()) {
+        val gambar = remember(lihatFoto) { BitmapFactory.decodeFile(File(folderFoto(context), lihatFoto).path) }
         AlertDialog(
-            onDismissRequest = { hapus = null },
-            title = { Text("Hapus catatan?") },
-            text = { Text("${c.kategori} ${tampilNominal(c.jumlah, sembunyikan)}") },
-            confirmButton = { TextButton(onClick = { onUbah(daftar.filterNot { it.id == c.id }); hapus = null }) { Text("Hapus") } },
-            dismissButton = { TextButton(onClick = { hapus = null }) { Text("Batal") } }
+            onDismissRequest = { lihatFoto = "" },
+            text = {
+                if (gambar == null) Text("Foto tidak tersedia di HP ini.")
+                else Image(gambar.asImageBitmap(), contentDescription = "Foto struk", modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp))
+            },
+            confirmButton = { TextButton(onClick = { lihatFoto = "" }) { Text("Tutup") } }
+        )
+    }
+
+    if (formBudget) {
+        var isi by rememberSaveable { mutableStateOf(if (budget > 0) budget.toString() else "") }
+        AlertDialog(
+            onDismissRequest = { formBudget = false },
+            title = { Text("Anggaran bulanan") },
+            text = {
+                OutlinedTextField(
+                    value = isi, onValueChange = { v -> isi = v.filter { it.isDigit() }.take(10) },
+                    label = { Text("Batas (Rp), kosongkan untuk mematikan") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true
+                )
+            },
+            confirmButton = { TextButton(onClick = { onUbahBudget(isi.toLongOrNull() ?: 0L); formBudget = false }) { Text("Simpan") } },
+            dismissButton = { TextButton(onClick = { formBudget = false }) { Text("Batal") } }
         )
     }
 }
