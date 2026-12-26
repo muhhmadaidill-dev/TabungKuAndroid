@@ -73,7 +73,8 @@ fun LazyListScope.halamanSetelan(
     onUbahPin: () -> Unit,
     onToggleBiometrik: (Boolean) -> Unit,
     onBukaBackup: () -> Unit,
-    onMintaResetData: () -> Unit
+    onMintaResetData: () -> Unit,
+    onBukaBudget: () -> Unit
 ) {
     item(key = "setelan_header") {
         Text(
@@ -99,6 +100,13 @@ fun LazyListScope.halamanSetelan(
                 judul = "Dompet & Sumber Dana",
                 nilai = "${daftarDompet(pengaturan).size} dompet",
                 onClick = onBukaDompet
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.PieChart,
+                judul = "Anggaran Bulanan",
+                nilai = if (pengaturan.budgetBulanan > 0L) rupiah(pengaturan.budgetBulanan) else "Nonaktif",
+                onClick = onBukaBudget
             )
         }
     }
@@ -449,7 +457,6 @@ internal fun FiturKelolaUang(
     aksen: Color,
     kacaModifier: Modifier,
     onBukaPusatKeuangan: () -> Unit,
-    onBukaBudget: () -> Unit,
     onBukaBerulang: () -> Unit,
     onBukaTemplate: () -> Unit,
     onBukaKategoriKustom: () -> Unit
@@ -460,13 +467,10 @@ internal fun FiturKelolaUang(
             aksen, kacaModifier.background(aksen.copy(alpha = 0.18f)), onBukaPusatKeuangan
         )
         DuaPetak(
-            { PetakSetelan(Icons.Rounded.PieChart, "Anggaran Bulanan", if (pengaturan.budgetBulanan > 0L) rupiah(pengaturan.budgetBulanan) else "Nonaktif", aksen, it.then(kacaModifier), onBukaBudget) },
-            { PetakSetelan(Icons.Rounded.Autorenew, "Transaksi Berulang", "${pengaturan.transaksiBerulang.size} jadwal", aksen, it.then(kacaModifier), onBukaBerulang) }
+            { PetakSetelan(Icons.Rounded.Autorenew, "Transaksi Berulang", "${pengaturan.transaksiBerulang.size} jadwal", aksen, it.then(kacaModifier), onBukaBerulang) },
+            { PetakSetelan(Icons.Rounded.Bolt, "Template Cepat", "${pengaturan.templateTransaksi.size} preset", aksen, it.then(kacaModifier), onBukaTemplate) }
         )
-        DuaPetak(
-            { PetakSetelan(Icons.Rounded.Bolt, "Template Cepat", "${pengaturan.templateTransaksi.size} preset", aksen, it.then(kacaModifier), onBukaTemplate) },
-            { PetakSetelan(Icons.Rounded.Category, "Kategori Kustom", "${pengaturan.kategoriKustomMasuk.size + pengaturan.kategoriKustomKeluar.size} item", aksen, it.then(kacaModifier), onBukaKategoriKustom) }
-        )
+        PetakSetelan(Icons.Rounded.Category, "Kategori Kustom", "${pengaturan.kategoriKustomMasuk.size + pengaturan.kategoriKustomKeluar.size} item", aksen, kacaModifier, onBukaKategoriKustom)
     }
 }
 

@@ -977,7 +977,6 @@ class MainActivity : ComponentActivity() {
                                                     aksen = aksen,
                                                     kacaModifier = Modifier.fillMaxWidth().kaca(kacaBrush),
                                                     onBukaPusatKeuangan = { getarHalus(); halaman = "Fitur v4.2" },
-                                                    onBukaBudget = { tampilDialogBudget = true },
                                                     onBukaBerulang = { tampilDialogBerulang = true },
                                                     onBukaTemplate = { tampilDialogTemplate = true },
                                                     onBukaKategoriKustom = { tampilDialogKategori = true }
@@ -1113,6 +1112,7 @@ class MainActivity : ComponentActivity() {
 
                                         "Profil" -> {
                                             halamanSetelan(
+                                                onBukaBudget = { tampilDialogBudget = true },
                                                 pengaturan = pengaturan,
                                                 tema = tema,
                                                 perangkatPunyaKunciLayar = perangkatPunyaKunciLayar,
