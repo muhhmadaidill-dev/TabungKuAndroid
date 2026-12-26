@@ -1600,7 +1600,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onSelesai = { input ->
                                 if (mode == "matikan") {
-                                    if (hashPin(input) != pengaturan.pinHash) {
+                                    if (!verifikasiPin(input, pengaturan.pinHash).valid) {
                                         "PIN salah. Coba lagi."
                                     } else {
                                         ubahPengaturan(
@@ -1683,7 +1683,11 @@ class MainActivity : ComponentActivity() {
                                 judul = "TabungKu Terkunci",
                                 deskripsi = "Masukkan 4 digit PIN untuk melanjutkan.",
                                 onSelesai = { input ->
-                                    if (hashPin(input) == pengaturan.pinHash) {
+                                    val verifikasi = verifikasiPin(input, pengaturan.pinHash)
+                                    if (verifikasi.valid) {
+                                        if (verifikasi.perluUpgrade) {
+                                            ubahPengaturan(pengaturan.copy(pinHash = hashPin(input)))
+                                        }
                                         getarHalus()
                                         terkunci = false
                                         null
