@@ -1,5 +1,6 @@
 package id.tabungku.app
 
+import android.app.DatePickerDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Calendar
 import java.util.Locale
 
 @Composable
@@ -39,9 +41,11 @@ fun Fitur42Screen(
     var namaAgenda by remember { mutableStateOf("") }
     var nominalAgenda by remember { mutableStateOf("") }
     var jenisAgenda by remember { mutableStateOf(JenisAgenda.PENGINGAT) }
+    var waktuAgenda by remember { mutableStateOf(System.currentTimeMillis()) }
     var namaPihak by remember { mutableStateOf("") }
     var nominalUtang by remember { mutableStateOf("") }
     var jenisUtang by remember { mutableStateOf(JenisUtang.UTANG) }
+    var jatuhTempoUtang by remember { mutableStateOf<Long?>(null) }
     var pembayaran by remember { mutableStateOf("") }
     var utangTerpilih by remember { mutableStateOf<String?>(null) }
     var pesanError by remember { mutableStateOf<String?>(null) }
@@ -85,6 +89,14 @@ fun Fitur42Screen(
                     value = nominalAgenda, onValueChange = { nominalAgenda = it.filter(Char::isDigit) },
                     label = { Text("Nominal (Rp), opsional") }, singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedButton(onClick = {
+                    val cal = Calendar.getInstance().apply { timeInMillis = waktuAgenda }
+                    DatePickerDialog(context, { _, year, month, day ->
+                        waktuAgenda = Calendar.getInstance().apply { set(year, month, day, 12, 0, 0) }.timeInMillis
+                    }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Tanggal: ${SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")).format(Date(waktuAgenda))}")
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     listOf(JenisAgenda.PEMASUKAN, JenisAgenda.PENGELUARAN, JenisAgenda.TAGIHAN, JenisAgenda.PENGINGAT).forEach { jenis ->
                         FilterChip(selected = jenisAgenda == jenis, onClick = { jenisAgenda = jenis }, label = {
@@ -102,9 +114,9 @@ fun Fitur42Screen(
                         val nominal = nominalAgenda.toLongOrNull() ?: 0L
                         if (namaAgenda.isBlank()) pesanError = "Nama agenda wajib diisi."
                         else scope.launch {
-                            val item = AgendaKeuangan(judul = namaAgenda.trim(), jenis = jenisAgenda, nominal = nominal, waktu = System.currentTimeMillis())
+                            val item = AgendaKeuangan(judul = namaAgenda.trim(), jenis = jenisAgenda, nominal = nominal, waktu = waktuAgenda)
                             withContext(Dispatchers.IO) { db.simpanAgenda(item) }
-                            namaAgenda = ""; nominalAgenda = ""; pesanError = null; muat()
+                            namaAgenda = ""; nominalAgenda = ""; waktuAgenda = System.currentTimeMillis(); pesanError = null; muat()
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = aksen),
@@ -130,6 +142,14 @@ fun Fitur42Screen(
                 Text("Kelola utang & piutang", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 OutlinedTextField(value = namaPihak, onValueChange = { namaPihak = it }, label = { Text("Nama orang / pihak") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = nominalUtang, onValueChange = { nominalUtang = it.filter(Char::isDigit) }, label = { Text("Nominal awal (Rp)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedButton(onClick = {
+                    val cal = Calendar.getInstance()
+                    DatePickerDialog(context, { _, year, month, day ->
+                        jatuhTempoUtang = Calendar.getInstance().apply { set(year, month, day, 12, 0, 0) }.timeInMillis
+                    }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text(jatuhTempoUtang?.let { "Jatuh tempo: ${SimpleDateFormat("dd MMM yyyy", Locale("id", "ID")).format(Date(it))}" } ?: "Atur tanggal jatuh tempo (opsional)")
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = jenisUtang == JenisUtang.UTANG, onClick = { jenisUtang = JenisUtang.UTANG }, label = { Text("Saya berutang") })
                     FilterChip(selected = jenisUtang == JenisUtang.PIUTANG, onClick = { jenisUtang = JenisUtang.PIUTANG }, label = { Text("Orang berutang") })
@@ -138,8 +158,8 @@ fun Fitur42Screen(
                     val jumlah = nominalUtang.toLongOrNull()
                     if (namaPihak.isBlank() || jumlah == null || jumlah <= 0L) pesanError = "Isi nama dan nominal yang valid."
                     else scope.launch {
-                        withContext(Dispatchers.IO) { db.simpanUtang(CatatanUtang(namaPihak = namaPihak.trim(), jenis = jenisUtang, nominalAwal = jumlah)) }
-                        namaPihak = ""; nominalUtang = ""; pesanError = null; muat()
+                        withContext(Dispatchers.IO) { db.simpanUtang(CatatanUtang(namaPihak = namaPihak.trim(), jenis = jenisUtang, nominalAwal = jumlah, jatuhTempo = jatuhTempoUtang)) }
+                        namaPihak = ""; nominalUtang = ""; jatuhTempoUtang = null; pesanError = null; muat()
                     }
                 }, colors = ButtonDefaults.buttonColors(containerColor = aksen), modifier = Modifier.fillMaxWidth()) { Text("Simpan catatan", color = Color(0xFF10251D)) }
 
@@ -174,7 +194,7 @@ fun Fitur42Screen(
             "Dashboard" -> {
                 Text("Atur kartu Beranda", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                 Text("Centang kartu yang ingin ditampilkan. Pengaturan disimpan di perangkat.", color = Color.LightGray, fontSize = 12.sp)
-                KartuBeranda.entries.forEach { kartu ->
+                dashboard.urutanKartu.distinct().forEach { kartu ->
                     val aktif = kartu !in dashboard.kartuTersembunyi
                     Row(Modifier.fillMaxWidth().clickable {
                         val tersembunyi = if (aktif) dashboard.kartuTersembunyi + kartu else dashboard.kartuTersembunyi - kartu
@@ -188,7 +208,29 @@ fun Fitur42Screen(
                             dashboard = baru
                             scope.launch { withContext(Dispatchers.IO) { db.simpanDashboard(baru) } }
                         })
-                        Text(kartu.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }, color = Color.White)
+                        Text(kartu.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }, color = Color.White, modifier = Modifier.weight(1f))
+                        TextButton(onClick = {
+                            val urutan = dashboard.urutanKartu.toMutableList()
+                            val index = urutan.indexOf(kartu)
+                            if (index > 0) {
+                                val pindah = urutan.removeAt(index)
+                                urutan.add(index - 1, pindah)
+                                val baru = dashboard.copy(urutanKartu = urutan)
+                                dashboard = baru
+                                scope.launch { withContext(Dispatchers.IO) { db.simpanDashboard(baru) } }
+                            }
+                        }) { Text("↑") }
+                        TextButton(onClick = {
+                            val urutan = dashboard.urutanKartu.toMutableList()
+                            val index = urutan.indexOf(kartu)
+                            if (index >= 0 && index < urutan.lastIndex) {
+                                val pindah = urutan.removeAt(index)
+                                urutan.add(index + 1, pindah)
+                                val baru = dashboard.copy(urutanKartu = urutan)
+                                dashboard = baru
+                                scope.launch { withContext(Dispatchers.IO) { db.simpanDashboard(baru) } }
+                            }
+                        }) { Text("↓") }
                     }
                 }
             }
