@@ -5,6 +5,9 @@ plugins {
     id("androidx.baselineprofile")
 }
 
+// Nomor build GitHub Actions dipakai sebagai versi; build lokal memakai nilai bawaan
+val nomorBuild = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+
 android {
     namespace = "id.tabungku.app"
     compileSdk = 35
@@ -22,8 +25,8 @@ android {
         applicationId = "id.tabungku.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 6
-        versionName = "4.1"
+        versionCode = nomorBuild ?: 6
+        versionName = if (nomorBuild != null) "4.1.$nomorBuild" else "4.1"
     }
 
     // Kunci rilis tetap dari GitHub Secrets; tanpa itu dipakai kunci debug

@@ -13,11 +13,39 @@ private const val TABLE_TRANSAKSI = "transaksi"
 private const val TABLE_TARGET = "target_tabungan"
 private const val KEY_DB_MIGRATED = "db_migrated_v1"
 
+internal data class Perubahan<T>(
+    val baru: List<T>,
+    val diubah: List<T>,
+    val dihapus: List<String>
+)
+
+/** Bandingkan isi database dengan data terbaru agar hanya baris yang berubah yang ditulis. */
+internal fun <T> hitungPerubahan(lama: List<T>, sekarang: List<T>, id: (T) -> String): Perubahan<T> {
+    val lamaPerId = lama.associateBy(id)
+    val sekarangPerId = sekarang.associateBy(id)
+    return Perubahan(
+        baru = sekarangPerId.filterKeys { it !in lamaPerId }.values.toList(),
+        diubah = sekarangPerId.filter { (kunci, isi) -> kunci in lamaPerId && lamaPerId[kunci] != isi }.values.toList(),
+        dihapus = lamaPerId.keys.filter { it !in sekarangPerId }
+    )
+}
+
 /**
  * Penyimpanan lokal berbasis SQLite (indexed) dengan migrasi otomatis
  * dari SharedPreferences versi sebelumnya.
  */
-class TabungKuDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+class TabungKuDbHelper private constructor(context: Context) : SQLiteOpenHelper(context, DB_NAME, null, DB_VERSION) {
+
+    companion object {
+        @Volatile
+        private var instance: TabungKuDbHelper? = null
+
+        /** Satu koneksi untuk seluruh proses (aplikasi, widget, dan pengingat). */
+        fun dapatkan(context: Context): TabungKuDbHelper =
+            instance ?: synchronized(this) {
+                instance ?: TabungKuDbHelper(context.applicationContext).also { instance = it }
+            }
+    }
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
@@ -114,43 +142,59 @@ class TabungKuDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
         val db = writableDatabase
         db.beginTransaction()
         try {
-            db.delete(TABLE_TARGET, null, null)
-            targets.forEach { t ->
-                val cv = ContentValues().apply {
-                    put("id", t.id)
-                    put("nama", t.nama)
-                    put("nominal", t.nominal)
-                    put("dibuat", t.dibuat)
-                    put("emoji", t.emoji)
-                    if (t.deadline != null) put("deadline", t.deadline) else putNull("deadline")
-                }
-                check(db.insertWithOnConflict(TABLE_TARGET, null, cv, SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
+            val (riwayatLama, targetsLama) = muatSemua()
+
+            val ubahTarget = hitungPerubahan(targetsLama, targets) { it.id }
+            ubahTarget.dihapus.forEach { db.delete(TABLE_TARGET, "id = ?", arrayOf(it)) }
+            ubahTarget.baru.forEach { t ->
+                check(db.insert(TABLE_TARGET, null, nilaiTarget(t)) != -1L) {
                     "Gagal menyimpan target tabungan ke database."
                 }
             }
-
-            db.delete(TABLE_TRANSAKSI, null, null)
-            riwayat.forEach { t ->
-                val cv = ContentValues().apply {
-                    put("id", t.id)
-                    put("judul", t.judul)
-                    put("jumlah", t.jumlah)
-                    put("waktu", t.waktu)
-                    put("catatan", t.catatan)
-                    put("kategori", t.kategori)
-                    if (t.targetId != null) put("target_id", t.targetId) else putNull("target_id")
-                    put("is_transfer", if (t.isTransfer) 1 else 0)
-                    if (t.lampiranPath != null) put("lampiran_path", t.lampiranPath) else putNull("lampiran_path")
-                    put("dompet_id", t.dompetId.ifBlank { "tunai" })
+            ubahTarget.diubah.forEach { t ->
+                check(db.update(TABLE_TARGET, nilaiTarget(t), "id = ?", arrayOf(t.id)) == 1) {
+                    "Gagal memperbarui target tabungan di database."
                 }
-                check(db.insertWithOnConflict(TABLE_TRANSAKSI, null, cv, SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
+            }
+
+            val ubahRiwayat = hitungPerubahan(riwayatLama, riwayat) { it.id }
+            ubahRiwayat.dihapus.forEach { db.delete(TABLE_TRANSAKSI, "id = ?", arrayOf(it)) }
+            ubahRiwayat.baru.forEach { t ->
+                check(db.insert(TABLE_TRANSAKSI, null, nilaiTransaksi(t)) != -1L) {
                     "Gagal menyimpan transaksi ke database."
+                }
+            }
+            ubahRiwayat.diubah.forEach { t ->
+                check(db.update(TABLE_TRANSAKSI, nilaiTransaksi(t), "id = ?", arrayOf(t.id)) == 1) {
+                    "Gagal memperbarui transaksi di database."
                 }
             }
             db.setTransactionSuccessful()
         } finally {
             db.endTransaction()
         }
+    }
+
+    private fun nilaiTarget(t: TargetTabungan) = ContentValues().apply {
+        put("id", t.id)
+        put("nama", t.nama)
+        put("nominal", t.nominal)
+        put("dibuat", t.dibuat)
+        put("emoji", t.emoji)
+        if (t.deadline != null) put("deadline", t.deadline) else putNull("deadline")
+    }
+
+    private fun nilaiTransaksi(t: Transaksi) = ContentValues().apply {
+        put("id", t.id)
+        put("judul", t.judul)
+        put("jumlah", t.jumlah)
+        put("waktu", t.waktu)
+        put("catatan", t.catatan)
+        put("kategori", t.kategori)
+        if (t.targetId != null) put("target_id", t.targetId) else putNull("target_id")
+        put("is_transfer", if (t.isTransfer) 1 else 0)
+        if (t.lampiranPath != null) put("lampiran_path", t.lampiranPath) else putNull("lampiran_path")
+        put("dompet_id", t.dompetId.ifBlank { "tunai" })
     }
 
     fun hapusSemua() {
@@ -170,7 +214,7 @@ fun muatDataDariDb(
     context: Context,
     prefs: SharedPreferences
 ): Pair<List<Transaksi>, List<TargetTabungan>> {
-    val db = TabungKuDbHelper(context.applicationContext)
+    val db = TabungKuDbHelper.dapatkan(context)
     return if (!prefs.getBoolean(KEY_DB_MIGRATED, false)) {
         val lama = muatData(prefs)
         if (lama.first.isNotEmpty() || lama.second.isNotEmpty()) {
@@ -189,15 +233,16 @@ fun simpanDataKeDb(
     riwayat: List<Transaksi>,
     targets: List<TargetTabungan>
 ) {
-    val db = TabungKuDbHelper(context.applicationContext)
+    val db = TabungKuDbHelper.dapatkan(context)
     db.simpanSemua(riwayat, targets)
-    // Tetap sinkronkan ringkasan di SharedPreferences untuk widget & kompatibilitas
-    simpanData(prefs, riwayat, targets)
-    prefs.edit().putBoolean(KEY_DB_MIGRATED, true).apply()
+    // Database jadi satu-satunya sumber data; salinan lama di SharedPreferences dibuang
+    val editor = prefs.edit().putBoolean(KEY_DB_MIGRATED, true)
+    hapusSalinanLama(editor)
+    editor.apply()
 }
 
 fun hapusSemuaDataDb(context: Context, prefs: SharedPreferences) {
-    val db = TabungKuDbHelper(context.applicationContext)
+    val db = TabungKuDbHelper.dapatkan(context)
     db.hapusSemua()
     hapusSemuaData(prefs)
 }

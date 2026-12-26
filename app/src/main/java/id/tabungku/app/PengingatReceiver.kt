@@ -33,7 +33,7 @@ class PengingatReceiver : BroadcastReceiver() {
 
         // Cek opsi pintar: ingatkan hanya jika hari ini belum nabung
         if (pengaturan.pengingatHanyaJikaBelumNabung) {
-            val (riwayat, _) = muatData(prefs)
+            val (riwayat, _) = muatDataDariDb(context, prefs)
             if (sudahNabungHariIni(riwayat)) return
         }
 
