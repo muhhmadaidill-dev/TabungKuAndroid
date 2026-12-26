@@ -7,10 +7,13 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 private const val DB_NAME = "tabungku.db"
-private const val DB_VERSION = 1
+private const val DB_VERSION = 2
 
 private const val TABLE_TRANSAKSI = "transaksi"
 private const val TABLE_TARGET = "target_tabungan"
+private const val TABLE_AGENDA = "agenda_keuangan"
+private const val TABLE_UTANG = "catatan_utang"
+private const val TABLE_DASHBOARD = "konfigurasi_dashboard"
 private const val KEY_DB_MIGRATED = "db_migrated_v1"
 
 /**
@@ -52,11 +55,84 @@ class TabungKuDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
             )
             """.trimIndent()
         )
+        buatTabelFitur42(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Siapkan migrasi skema masa depan di sini
+        if (oldVersion < 2) buatTabelFitur42(db)
     }
+
+
+    private fun buatTabelFitur42(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE_AGENDA (id TEXT PRIMARY KEY, judul TEXT NOT NULL, jenis TEXT NOT NULL, nominal INTEGER NOT NULL DEFAULT 0, waktu INTEGER NOT NULL, catatan TEXT NOT NULL DEFAULT '', selesai INTEGER NOT NULL DEFAULT 0)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_agenda_waktu ON $TABLE_AGENDA (waktu ASC)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE_UTANG (id TEXT PRIMARY KEY, nama_pihak TEXT NOT NULL, jenis TEXT NOT NULL, nominal_awal INTEGER NOT NULL, sudah_dibayar INTEGER NOT NULL DEFAULT 0, jatuh_tempo INTEGER, catatan TEXT NOT NULL DEFAULT '')")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_utang_tempo ON $TABLE_UTANG (jatuh_tempo ASC)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS $TABLE_DASHBOARD (id INTEGER PRIMARY KEY CHECK(id = 1), urutan TEXT NOT NULL, tersembunyi TEXT NOT NULL)")
+    }
+
+    fun muatAgenda(): List<AgendaKeuangan> = buildList {
+        readableDatabase.rawQuery("SELECT id, judul, jenis, nominal, waktu, catatan, selesai FROM $TABLE_AGENDA ORDER BY waktu ASC", null).use { c ->
+            while (c.moveToNext()) add(AgendaKeuangan(
+                id = c.getString(0), judul = c.getString(1),
+                jenis = runCatching { JenisAgenda.valueOf(c.getString(2)) }.getOrDefault(JenisAgenda.PENGINGAT),
+                nominal = c.getLong(3), waktu = c.getLong(4), catatan = c.getString(5).orEmpty(),
+                selesai = c.getInt(6) == 1
+            ))
+        }
+    }
+
+    fun simpanAgenda(item: AgendaKeuangan) {
+        val values = ContentValues().apply {
+            put("id", item.id); put("judul", item.judul); put("jenis", item.jenis.name)
+            put("nominal", item.nominal); put("waktu", item.waktu); put("catatan", item.catatan)
+            put("selesai", if (item.selesai) 1 else 0)
+        }
+        check(writableDatabase.insertWithOnConflict(TABLE_AGENDA, null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
+    }
+
+    fun hapusAgenda(id: String) { writableDatabase.delete(TABLE_AGENDA, "id = ?", arrayOf(id)) }
+
+    fun muatUtang(): List<CatatanUtang> = buildList {
+        readableDatabase.rawQuery("SELECT id, nama_pihak, jenis, nominal_awal, sudah_dibayar, jatuh_tempo, catatan FROM $TABLE_UTANG ORDER BY jatuh_tempo ASC", null).use { c ->
+            while (c.moveToNext()) add(CatatanUtang(
+                id = c.getString(0), namaPihak = c.getString(1),
+                jenis = runCatching { JenisUtang.valueOf(c.getString(2)) }.getOrDefault(JenisUtang.UTANG),
+                nominalAwal = c.getLong(3), sudahDibayar = c.getLong(4),
+                jatuhTempo = if (c.isNull(5)) null else c.getLong(5), catatan = c.getString(6).orEmpty()
+            ))
+        }
+    }
+
+    fun simpanUtang(item: CatatanUtang) {
+        val values = ContentValues().apply {
+            put("id", item.id); put("nama_pihak", item.namaPihak); put("jenis", item.jenis.name)
+            put("nominal_awal", item.nominalAwal); put("sudah_dibayar", item.sudahDibayar)
+            if (item.jatuhTempo == null) putNull("jatuh_tempo") else put("jatuh_tempo", item.jatuhTempo)
+            put("catatan", item.catatan)
+        }
+        check(writableDatabase.insertWithOnConflict(TABLE_UTANG, null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
+    }
+
+    fun hapusUtang(id: String) { writableDatabase.delete(TABLE_UTANG, "id = ?", arrayOf(id)) }
+
+    fun muatDashboard(): KonfigurasiDashboard? {
+        readableDatabase.rawQuery("SELECT urutan, tersembunyi FROM $TABLE_DASHBOARD WHERE id = 1", null).use { c ->
+            if (!c.moveToFirst()) return null
+            val order = c.getString(0).split(",").mapNotNull { runCatching { KartuBeranda.valueOf(it) }.getOrNull() }
+            val hidden = c.getString(1).split(",").mapNotNull { runCatching { KartuBeranda.valueOf(it) }.getOrNull() }.toSet()
+            return KonfigurasiDashboard(order, hidden)
+        }
+    }
+
+    fun simpanDashboard(item: KonfigurasiDashboard) {
+        val values = ContentValues().apply {
+            put("id", 1); put("urutan", item.urutanKartu.joinToString(",") { it.name })
+            put("tersembunyi", item.kartuTersembunyi.joinToString(",") { it.name })
+        }
+        check(writableDatabase.insertWithOnConflict(TABLE_DASHBOARD, null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L)
+    }
+
 
     fun muatSemua(): Pair<List<Transaksi>, List<TargetTabungan>> {
         val db = readableDatabase
