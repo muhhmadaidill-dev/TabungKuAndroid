@@ -1167,7 +1167,6 @@ class MainActivity : ComponentActivity() {
                                             onMintaResetData = { tampilKonfirmasiReset = true }
                                         )
                                     }
-                                }
                                 JudulKaca(
                                     tampil = judulKecil,
                                     saldo = tampilNominal(saldo, pengaturan.sembunyikanSaldo),
@@ -2180,3 +2179,4 @@ private fun MenuKacaBawah(
             }
         }
     }
+}
