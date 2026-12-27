@@ -1071,100 +1071,101 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
 
-                                        "Profil" -> {
-                                            halamanSetelan(
-                                                pengaturan = pengaturan,
-                                                tema = tema,
-                                                perangkatPunyaKunciLayar = perangkatPunyaKunciLayar,
-                                                jumlahTransaksi = riwayat.size,
-                                                jumlahTarget = targets.size,
-                                                jumlahPencapaianTerbuka = daftarPencapaian.count { it.terbuka },
-                                                totalPencapaian = daftarPencapaian.size,
-                                                kacaModifier = Modifier.fillMaxWidth().kaca(kacaBrush),
-                                                onUbahNamaPanggilan = { tampilDialogNama = true },
-                                                onUbahTema = { namaTema ->
-                                                    getarHalus()
-                                                    ubahPengaturan(pengaturan.copy(tema = namaTema))
-                                                },
-                                                onUbahIntensitasKaca = { v ->
-                                                    ubahPengaturan(pengaturan.copy(intensitasKaca = v))
-                                                },
-                                                onUbahSkalaTeks = { v ->
-                                                    ubahPengaturan(pengaturan.copy(skalaTeks = v))
-                                                },
-                                                onUbahSembunyiSaldo = { aktif ->
-                                                    getarHalus()
-                                                    ubahPengaturan(pengaturan.copy(sembunyikanSaldo = aktif))
-                                                },
-                                                onUbahHaptic = { aktif ->
-                                                    ubahPengaturan(pengaturan.copy(hapticAktif = aktif))
-                                                },
-                                                onTogglePengingat = { aktif ->
-                                                    if (!aktif) {
-                                                        ubahPengaturan(pengaturan.copy(pengingatAktif = false))
-                                                        beriTahu("Pengingat dimatikan.")
-                                                    } else if (
-                                                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                                        ContextCompat.checkSelfPermission(
-                                                            this@MainActivity,
-                                                            Manifest.permission.POST_NOTIFICATIONS
-                                                        ) != PackageManager.PERMISSION_GRANTED
-                                                    ) {
-                                                        izinNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                                    } else {
-                                                        ubahPengaturan(pengaturan.copy(pengingatAktif = true))
-                                                        beriTahu("Pengingat aktif pukul ${formatJam(pengaturan.pengingatJam, pengaturan.pengingatMenit)}.")
-                                                    }
-                                                },
-                                                onToggleHariPengingat = { hari ->
-                                                    val sekarang = pengaturan.pengingatHari
-                                                    val baru = if (hari in sekarang) {
-                                                        if (sekarang.size > 1) sekarang - hari else sekarang
-                                                    } else {
-                                                        sekarang + hari
-                                                    }
-                                                    ubahPengaturan(pengaturan.copy(pengingatHari = baru))
-                                                },
-                                                onTogglePengingatSmart = { aktif ->
-                                                    ubahPengaturan(pengaturan.copy(pengingatHanyaJikaBelumNabung = aktif))
-                                                },
-                                                onPilihJamPengingat = {
-                                                    TimePickerDialog(
+                                    }
+
+                                        halamanSetelan(
+                                            bagian = layar,
+                                            pengaturan = pengaturan,
+                                            tema = tema,
+                                            perangkatPunyaKunciLayar = perangkatPunyaKunciLayar,
+                                            jumlahTransaksi = riwayat.size,
+                                            jumlahTarget = targets.size,
+                                            jumlahPencapaianTerbuka = daftarPencapaian.count { it.terbuka },
+                                            totalPencapaian = daftarPencapaian.size,
+                                            kacaModifier = Modifier.fillMaxWidth().kaca(kacaBrush),
+                                            onUbahNamaPanggilan = { tampilDialogNama = true },
+                                            onUbahTema = { namaTema ->
+                                                getarHalus()
+                                                ubahPengaturan(pengaturan.copy(tema = namaTema))
+                                            },
+                                            onUbahIntensitasKaca = { v ->
+                                                ubahPengaturan(pengaturan.copy(intensitasKaca = v))
+                                            },
+                                            onUbahSkalaTeks = { v ->
+                                                ubahPengaturan(pengaturan.copy(skalaTeks = v))
+                                            },
+                                            onUbahSembunyiSaldo = { aktif ->
+                                                getarHalus()
+                                                ubahPengaturan(pengaturan.copy(sembunyikanSaldo = aktif))
+                                            },
+                                            onUbahHaptic = { aktif ->
+                                                ubahPengaturan(pengaturan.copy(hapticAktif = aktif))
+                                            },
+                                            onTogglePengingat = { aktif ->
+                                                if (!aktif) {
+                                                    ubahPengaturan(pengaturan.copy(pengingatAktif = false))
+                                                    beriTahu("Pengingat dimatikan.")
+                                                } else if (
+                                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                    ContextCompat.checkSelfPermission(
                                                         this@MainActivity,
-                                                        { _, jam, menit ->
-                                                            ubahPengaturan(
-                                                                pengaturan.copy(
-                                                                    pengingatJam = jam,
-                                                                    pengingatMenit = menit
-                                                                )
+                                                        Manifest.permission.POST_NOTIFICATIONS
+                                                    ) != PackageManager.PERMISSION_GRANTED
+                                                ) {
+                                                    izinNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                } else {
+                                                    ubahPengaturan(pengaturan.copy(pengingatAktif = true))
+                                                    beriTahu("Pengingat aktif pukul ${formatJam(pengaturan.pengingatJam, pengaturan.pengingatMenit)}.")
+                                                }
+                                            },
+                                            onToggleHariPengingat = { hari ->
+                                                val sekarang = pengaturan.pengingatHari
+                                                val baru = if (hari in sekarang) {
+                                                    if (sekarang.size > 1) sekarang - hari else sekarang
+                                                } else {
+                                                    sekarang + hari
+                                                }
+                                                ubahPengaturan(pengaturan.copy(pengingatHari = baru))
+                                            },
+                                            onTogglePengingatSmart = { aktif ->
+                                                ubahPengaturan(pengaturan.copy(pengingatHanyaJikaBelumNabung = aktif))
+                                            },
+                                            onPilihJamPengingat = {
+                                                TimePickerDialog(
+                                                    this@MainActivity,
+                                                    { _, jam, menit ->
+                                                        ubahPengaturan(
+                                                            pengaturan.copy(
+                                                                pengingatJam = jam,
+                                                                pengingatMenit = menit
                                                             )
-                                                            beriTahu("Jam pengingat diatur ke ${formatJam(jam, menit)}.")
-                                                        },
-                                                        pengaturan.pengingatJam,
-                                                        pengaturan.pengingatMenit,
-                                                        true
-                                                    ).show()
-                                                },
-                                                onPilihNominalPengingat = { tampilDialogNominalPengingat = true },
-                                                onBukaBudget = { tampilDialogBudget = true },
-                                                onBukaKategoriKustom = { tampilDialogKategori = true },
-                                                onBukaBerulang = { tampilDialogBerulang = true },
-                                                onBukaDompet = { tampilDialogDompet = true },
-                                                onBukaTemplate = { tampilDialogTemplate = true },
-                                                onBukaAlokasi = { tampilDialogAlokasi = true },
-                                                onBukaTantangan = { tampilDialogTantangan = true },
-                                                onBukaSimulasi = { tampilDialogSimulasi = true },
-                                                onBukaTransfer = { tampilDialogTransfer = true },
-                                                onBukaPencapaian = { tampilDialogPencapaian = true },
-                                                onTogglePin = { aktif -> modeDialogPin = if (aktif) "buat" else "matikan" },
-                                                onUbahPin = { modeDialogPin = "ubah" },
-                                                onToggleBiometrik = { aktif ->
-                                                    ubahPengaturan(pengaturan.copy(biometrikAktif = aktif))
-                                                },
-                                                onBukaBackup = { tampilDialogBackup = true },
-                                                onMintaResetData = { tampilKonfirmasiReset = true }
-                                            )
-                                        }
+                                                        )
+                                                        beriTahu("Jam pengingat diatur ke ${formatJam(jam, menit)}.")
+                                                    },
+                                                    pengaturan.pengingatJam,
+                                                    pengaturan.pengingatMenit,
+                                                    true
+                                                ).show()
+                                            },
+                                            onPilihNominalPengingat = { tampilDialogNominalPengingat = true },
+                                            onBukaBudget = { tampilDialogBudget = true },
+                                            onBukaKategoriKustom = { tampilDialogKategori = true },
+                                            onBukaBerulang = { tampilDialogBerulang = true },
+                                            onBukaDompet = { tampilDialogDompet = true },
+                                            onBukaTemplate = { tampilDialogTemplate = true },
+                                            onBukaAlokasi = { tampilDialogAlokasi = true },
+                                            onBukaTantangan = { tampilDialogTantangan = true },
+                                            onBukaSimulasi = { tampilDialogSimulasi = true },
+                                            onBukaTransfer = { tampilDialogTransfer = true },
+                                            onBukaPencapaian = { tampilDialogPencapaian = true },
+                                            onTogglePin = { aktif -> modeDialogPin = if (aktif) "buat" else "matikan" },
+                                            onUbahPin = { modeDialogPin = "ubah" },
+                                            onToggleBiometrik = { aktif ->
+                                                ubahPengaturan(pengaturan.copy(biometrikAktif = aktif))
+                                            },
+                                            onBukaBackup = { tampilDialogBackup = true },
+                                            onMintaResetData = { tampilKonfirmasiReset = true }
+                                        )
                                     }
                                 }
                                 JudulKaca(
@@ -1195,6 +1196,7 @@ class MainActivity : ComponentActivity() {
                             hostState = snackbar,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
                                 .safeDrawingPadding()
                                 .padding(bottom = 76.dp, start = 20.dp, end = 20.dp)
                         )
@@ -2178,4 +2180,3 @@ private fun MenuKacaBawah(
             }
         }
     }
-}
