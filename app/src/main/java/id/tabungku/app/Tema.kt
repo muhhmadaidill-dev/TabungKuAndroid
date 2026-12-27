@@ -12,9 +12,9 @@ data class TemaWarna(
     val gelembungBawah: Color,
     val previewDot: Color
 ) {
-    val latarBrush: Brush = Brush.verticalGradient(latar)
-    val gelembungAtasBrush: Brush = Brush.radialGradient(listOf(gelembungAtas, Color.Transparent))
-    val gelembungBawahBrush: Brush = Brush.radialGradient(listOf(gelembungBawah, Color.Transparent))
+    val latarBrush: Brush = Brush.verticalGradient(listOf(latar[0], latar[0], latar[1]))
+    val gelembungAtasBrush: Brush = Brush.radialGradient(listOf(gelembungAtas.copy(alpha = 0.16f), Color.Transparent))
+    val gelembungBawahBrush: Brush = Brush.radialGradient(listOf(gelembungBawah.copy(alpha = 0.08f), Color.Transparent))
 }
 
 val DAFTAR_TEMA = listOf(

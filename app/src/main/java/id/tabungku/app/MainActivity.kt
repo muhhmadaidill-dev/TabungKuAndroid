@@ -47,6 +47,10 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Search
@@ -91,8 +95,8 @@ import kotlin.math.roundToInt
 private val Pudar = Color(0xB3FFFFFF)
 private val HijauMuda = Color(0xFF6EE7B7)
 private val MerahMuda = Color(0xFFFCA5A5)
-private val KacaBorderColor = Color(0x40FFFFFF)
-private val KacaBentukDefault = RoundedCornerShape(24.dp)
+private val KacaBorderColor = Color(0x17FFFFFF)
+private val KacaBentukDefault = RoundedCornerShape(20.dp)
 
 // Cache brush khusus menu kaca bawah bergaya iOS Liquid Glass
 private val DaftarMenu = listOf("Beranda", "Target", "Riwayat", "Profil")
@@ -267,6 +271,7 @@ class MainActivity : ComponentActivity() {
 
             var halaman by remember { mutableStateOf("Beranda") }
             var bukaKelola by remember { mutableStateOf(false) }
+            var filterLengkap by remember { mutableStateOf(false) }
 
             // State dialog
             var tampilDialogTransaksi by remember { mutableStateOf(false) }
@@ -626,16 +631,16 @@ class MainActivity : ComponentActivity() {
                                     verticalArrangement = Arrangement.spacedBy(14.dp),
                                     contentPadding = PaddingValues(vertical = 16.dp)
                                 ) {
-                                    item(key = "judul") {
+                                    if (layar == "Beranda") item(key = "judul") {
                                         val sapaan = if (pengaturan.namaPanggilan.isNotBlank()) {
-                                            "Halo, ${pengaturan.namaPanggilan} 👋"
+                                            "Halo, ${pengaturan.namaPanggilan}"
                                         } else {
-                                            "Halo 👋"
+                                            "Halo"
                                         }
-                                        Column(Modifier.efekScroll(daftar, "judul")) {
-                                            Text(sapaan, color = Pudar)
-                                            Text("TabungKu", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                                            Text("BY MUHAMMAD AIDIL", color = aksen, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                                        Column {
+                                            Text(sapaan, color = Pudar, fontSize = 14.sp)
+                                            Text("TabungKu", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                                            Text("by Muhammad Aidil", color = aksen, fontSize = 12.sp)
                                         }
                                     }
 
@@ -1060,10 +1065,12 @@ class MainActivity : ComponentActivity() {
                                                         }
                                                     },
                                                     singleLine = true,
-                                                    shape = RoundedCornerShape(18.dp),
+                                                    shape = CircleShape,
                                                     colors = OutlinedTextFieldDefaults.colors(
+                                                        unfocusedContainerColor = Color(0x14FFFFFF),
+                                                        focusedContainerColor = Color(0x1FFFFFFF),
                                                         focusedBorderColor = aksen,
-                                                        unfocusedBorderColor = Color(0x40FFFFFF),
+                                                        unfocusedBorderColor = Color.Transparent,
                                                         focusedTextColor = Color.White,
                                                         unfocusedTextColor = Color.White
                                                     ),
@@ -1078,22 +1085,26 @@ class MainActivity : ComponentActivity() {
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
                                                         listOf("Semua", "Nabung", "Ambil", "Transfer").forEach { opsi ->
-                                                            FilterChip(
+                                                            ChipPil(
+                                                                aksen = aksen,
                                                                 selected = filterJenis == opsi,
                                                                 onClick = { filterJenis = opsi },
-                                                                label = { Text(opsi) }
+                                                                label = opsi
                                                             )
                                                         }
+                                                            ChipPil(aksen = aksen, selected = filterLengkap, onClick = { filterLengkap = !filterLengkap }, label = "Filter")
                                                     }
+                                                    if (filterLengkap) {
                                                     Row(
                                                         Modifier.horizontalScroll(rememberScrollState()),
                                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                     ) {
                                                         listOf("Semua", "Hari Ini", "Minggu Ini", "Bulan Ini").forEach { waktu ->
-                                                            FilterChip(
+                                                            ChipPil(
+                                                                aksen = aksen,
                                                                 selected = filterWaktu == waktu,
                                                                 onClick = { filterWaktu = waktu },
-                                                                label = { Text(waktu) }
+                                                                label = waktu
                                                             )
                                                         }
                                                     }
@@ -1103,10 +1114,11 @@ class MainActivity : ComponentActivity() {
                                                     ) {
                                                         daftarKategoriFilter.forEach { kat ->
                                                             val label = if (kat == "Semua") kat else "${emojiUntukKategori(kat, pengaturan)} $kat"
-                                                            FilterChip(
+                                                            ChipPil(
+                                                                aksen = aksen,
                                                                 selected = filterKategori == kat,
                                                                 onClick = { filterKategori = kat },
-                                                                label = { Text(label) }
+                                                                label = label
                                                             )
                                                         }
                                                     }
@@ -1115,23 +1127,26 @@ class MainActivity : ComponentActivity() {
                                                             Modifier.horizontalScroll(rememberScrollState()),
                                                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                         ) {
-                                                            FilterChip(
+                                                            ChipPil(
+                                                                aksen = aksen,
                                                                 selected = filterTarget == null,
                                                                 onClick = { filterTarget = null },
-                                                                label = { Text("Semua Target") }
+                                                                label = "Semua Target"
                                                             )
                                                             targets.forEach { t ->
-                                                                FilterChip(
+                                                                ChipPil(
+                                                                    aksen = aksen,
                                                                     selected = filterTarget == t.id,
                                                                     onClick = { filterTarget = t.id },
-                                                                    label = { Text("${t.emoji} ${t.nama}") }
+                                                                    label = "${t.emoji} ${t.nama}"
                                                                 )
                                                             }
                                                         }
                                                     }
+                                                    }
                                                     val totalFilter = hitungSaldo(riwayatTerfilter)
                                                     Text(
-                                                        "${riwayatTerfilter.size} transaksi • Bersih: ${tampilNominal(totalFilter, pengaturan.sembunyikanSaldo)} (geser kiri hapus / kanan edit)",
+                                                        "${riwayatTerfilter.size} transaksi • Bersih: ${tampilNominal(totalFilter, pengaturan.sembunyikanSaldo)}",
                                                         color = Pudar,
                                                         fontSize = 12.sp
                                                     )
@@ -1140,10 +1155,24 @@ class MainActivity : ComponentActivity() {
 
                                             if (riwayatTerfilter.isEmpty()) {
                                                 item(key = "riwayat_kosong") {
-                                                    Text(
-                                                        if (riwayat.isEmpty()) "Belum ada transaksi." else "Tidak ada transaksi yang cocok dengan filter.",
-                                                        color = Pudar
-                                                    )
+                                                    Column(
+                                                        Modifier.fillMaxWidth().kaca(kacaBrush).padding(28.dp),
+                                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                                    ) {
+                                                        Text("🧾", fontSize = 34.sp)
+                                                        Text(
+                                                            if (riwayat.isEmpty()) "Belum ada transaksi" else "Tidak ada transaksi yang cocok",
+                                                            color = Color.White,
+                                                            fontWeight = FontWeight.SemiBold
+                                                        )
+                                                        if (riwayat.isEmpty()) {
+                                                            Button(
+                                                                onClick = { bukaTambahTransaksi("Tambah") },
+                                                                colors = ButtonDefaults.buttonColors(containerColor = aksen, contentColor = tema.latar[0])
+                                                            ) { Text("Mulai nabung", fontWeight = FontWeight.Bold) }
+                                                        }
+                                                    }
                                                 }
                                             } else {
                                                 items(riwayatTerfilter, key = { "rw_${it.id}" }, contentType = { "transaksi" }) { item ->
@@ -1995,7 +2024,7 @@ private fun Tombol(ikon: String, nama: String, aksen: Color, kacaBrush: Brush, k
     )
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(68.dp).scale(skala).kaca(kacaBrush, CircleShape)
+            Modifier.size(width = 96.dp, height = 60.dp).scale(skala).kaca(kacaBrush, RoundedCornerShape(20.dp))
                 .clickable(interactionSource = sentuh, indication = null, onClick = klik),
             contentAlignment = Alignment.Center
         ) {
@@ -2078,7 +2107,7 @@ private fun MenuKacaBawah(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(48.dp)
+                .height(56.dp)
                 .pointerInput(lebarTabPx) {
                     detectHorizontalDragGestures(
                         onDragStart = { sedangGeser = true },
@@ -2161,21 +2190,45 @@ private fun MenuKacaBawah(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = nama,
-                            color = warnaTeks,
-                            fontWeight = if (kedekatan > 0.5f) FontWeight.Bold else FontWeight.Medium,
-                            fontSize = 13.sp,
-                            maxLines = 1,
-                            modifier = Modifier.graphicsLayer {
-                                val s = 0.96f + 0.06f * kedekatan
-                                scaleX = s
-                                scaleY = s
-                            }
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                when (nama) {
+                                    "Beranda" -> Icons.Rounded.Home
+                                    "Target" -> Icons.Rounded.Flag
+                                    "Riwayat" -> Icons.Rounded.History
+                                    else -> Icons.Rounded.Person
+                                },
+                                contentDescription = null,
+                                tint = warnaTeks,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Text(
+                                nama,
+                                color = warnaTeks,
+                                fontWeight = if (kedekatan > 0.5f) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 11.sp,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }
         }
     }
+}
+
+// Chip filter berbentuk pil, terisi warna aksen saat dipilih
+@Composable
+private fun ChipPil(aksen: Color, selected: Boolean, onClick: () -> Unit, label: String) {
+    Text(
+        label,
+        color = if (selected) Color(0xFF0B1220) else Color.White,
+        fontSize = 13.sp,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) aksen else Color(0x17FFFFFF))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 9.dp)
+    )
 }
