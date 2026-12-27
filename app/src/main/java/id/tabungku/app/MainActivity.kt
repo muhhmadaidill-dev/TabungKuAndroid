@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.KeyguardManager
 import android.app.TimePickerDialog
 import android.content.Context
+import android.content.SharedPreferences
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -137,7 +138,34 @@ private fun batasWaktuFilter(filter: String): Long {
     return cal.timeInMillis
 }
 
+/** Verifikasi di luar thread UI, sekaligus menghitung percobaan gagal. */
+private suspend fun periksaPin(prefs: SharedPreferences, input: String, hash: String): HasilVerifikasiPin =
+    withContext(Dispatchers.Default) {
+        if (System.currentTimeMillis() < prefs.getLong("pin_kunci_sampai", 0L)) {
+            return@withContext HasilVerifikasiPin(false)
+        }
+        val hasil = verifikasiPin(input, hash)
+        val gagal = if (hasil.valid) 0 else prefs.getInt("pin_gagal", 0) + 1
+        prefs.edit()
+            .putInt("pin_gagal", gagal)
+            .putLong("pin_kunci_sampai", System.currentTimeMillis() + jedaPinMs(gagal))
+            .apply()
+        hasil
+    }
+
+private fun pesanPinSalah(prefs: SharedPreferences, biasa: String): String {
+    val sisa = prefs.getLong("pin_kunci_sampai", 0L) - System.currentTimeMillis()
+    return if (sisa > 0L) "Terlalu banyak salah. Coba lagi dalam ${(sisa + 999) / 1000} detik." else biasa
+}
+
 class MainActivity : ComponentActivity() {
+    private var pemantauData: SharedPreferences.OnSharedPreferenceChangeListener? = null
+
+    override fun onStop() {
+        super.onStop()
+        jadwalkanCadangan(this, jedaDetik = 0)
+    }
+
     private var bukaNabungDariIntent by mutableStateOf(false)
     private var bukaAmbilDariIntent by mutableStateOf(false)
 
@@ -171,6 +199,11 @@ class MainActivity : ComponentActivity() {
         }
 
         val prefs = getSharedPreferences("tabungku", MODE_PRIVATE)
+        pemantauData = SharedPreferences.OnSharedPreferenceChangeListener { _, kunci ->
+            if (kunci != KEY_CADANGAN_TERAKHIR && kunci?.startsWith("pin_") != true) {
+                jadwalkanCadangan(this)
+            }
+        }.also { prefs.registerOnSharedPreferenceChangeListener(it) }
         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         val perangkatPunyaKunciLayar = keyguard.isDeviceSecure
 
@@ -342,8 +375,8 @@ class MainActivity : ComponentActivity() {
                         withContext(Dispatchers.IO) {
                             simpanDataKeDb(this@MainActivity, prefs, riwayatBaru, targetsBaru)
                         }
+                        withContext(Dispatchers.IO) { perbaruiSemuaWidget(this@MainActivity) }
                     }
-                    perbaruiSemuaWidget(this@MainActivity)
                     cekKonfetiTarget(lama, riwayatBaru, targetsBaru)
                 }
             }
@@ -352,7 +385,7 @@ class MainActivity : ComponentActivity() {
                 pengaturan = baru
                 simpanPengaturan(prefs, baru)
                 jadwalkanPengingat(this@MainActivity, baru)
-                perbaruiSemuaWidget(this@MainActivity)
+                scope.launch(Dispatchers.IO) { perbaruiSemuaWidget(this@MainActivity) }
             }
 
             fun bukaTambahTransaksi(jenis: String, targetId: String? = null) {
@@ -449,51 +482,63 @@ class MainActivity : ComponentActivity() {
                 ActivityResultContracts.CreateDocument("text/csv")
             ) { uri ->
                 if (uri == null) return@rememberLauncherForActivityResult
-                runCatching {
-                    contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(eksporCsv(riwayat, targets, pengaturan).toByteArray(Charsets.UTF_8))
-                    } ?: error("Gagal membuka file.")
-                }.onSuccess { beriTahu("Berhasil mengekspor data ke CSV.") }
-                    .onFailure { beriTahu("Gagal mengekspor CSV: ${it.message}") }
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(eksporCsv(riwayat, targets, pengaturan).toByteArray(Charsets.UTF_8))
+                            } ?: error("Gagal membuka file.")
+                        }
+                    }.onSuccess { beriTahu("Berhasil mengekspor data ke CSV.") }
+                        .onFailure { beriTahu("Gagal mengekspor CSV: ${it.message}") }
+                }
             }
 
             val imporCsvLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocument()
             ) { uri ->
                 if (uri == null) return@rememberLauncherForActivityResult
-                runCatching {
-                    val isi = contentResolver.openInputStream(uri)?.use { input ->
-                        input.bufferedReader(Charsets.UTF_8).readText()
-                    } ?: error("Gagal membaca file CSV.")
-                    imporCsv(isi, targets, pengaturan)
-                }.onSuccess { baru ->
-                    if (baru.isEmpty()) {
-                        beriTahu("Tidak ada transaksi valid ditemukan di file CSV.")
-                    } else {
-                        val (gabung, _) = gabungData(riwayat, targets, baru, emptyList())
-                        simpanSemua(gabung, targets)
-                        tampilDialogBackup = false
-                        beriTahu("Berhasil mengimpor ${baru.size} transaksi dari CSV.")
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val isi = contentResolver.openInputStream(uri)?.use { input ->
+                                input.bufferedReader(Charsets.UTF_8).readText()
+                            } ?: error("Gagal membaca file CSV.")
+                            imporCsv(isi, targets, pengaturan)
+                        }
+                    }.onSuccess { baru ->
+                        if (baru.isEmpty()) {
+                            beriTahu("Tidak ada transaksi valid ditemukan di file CSV.")
+                        } else {
+                            val (gabung, _) = gabungData(riwayat, targets, baru, emptyList())
+                            simpanSemua(gabung, targets)
+                            tampilDialogBackup = false
+                            beriTahu("Berhasil mengimpor ${baru.size} transaksi dari CSV.")
+                        }
+                    }.onFailure {
+                        beriTahu("Gagal mengimpor CSV: ${it.message}")
                     }
-                }.onFailure {
-                    beriTahu("Gagal mengimpor CSV: ${it.message}")
                 }
             }
 
             val eksporJsonLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.CreateDocument("application/json")
+                ActivityResultContracts.CreateDocument("application/zip")
             ) { uri ->
                 if (uri == null) return@rememberLauncherForActivityResult
-                runCatching {
-                    contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(eksporJson(riwayat, targets, pengaturan, keuangan).toByteArray(Charsets.UTF_8))
-                    } ?: error("Gagal membuka file.")
-                }.onSuccess { beriTahu("Backup JSON lengkap berhasil disimpan.") }
-                    .onFailure { beriTahu("Gagal menyimpan backup: ${it.message}") }
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                                tulisArsip(out, eksporJson(riwayat, targets, pengaturan, keuangan), filesDir)
+                            } ?: error("Gagal membuka file.")
+                        }
+                    }.onSuccess { beriTahu("Cadangan lengkap (termasuk foto) disimpan.") }
+                        .onFailure { beriTahu("Gagal menyimpan backup: ${it.message}") }
+                }
             }
 
             val autoBackupLauncher = rememberLauncherForActivityResult(
-                ActivityResultContracts.CreateDocument("application/json")
+                ActivityResultContracts.CreateDocument("application/zip")
             ) { uri ->
                 if (uri == null) return@rememberLauncherForActivityResult
                 runCatching {
@@ -501,18 +546,9 @@ class MainActivity : ComponentActivity() {
                         uri,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                     )
-                    contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                        out.write(eksporJson(riwayat, targets, pengaturan, keuangan).toByteArray(Charsets.UTF_8))
-                    } ?: error("Gagal menulis file auto-backup.")
                 }.onSuccess {
-                    ubahPengaturan(
-                        pengaturan.copy(
-                            autoBackupAktif = true,
-                            autoBackupUri = uri.toString(),
-                            autoBackupTerakhir = System.currentTimeMillis()
-                        )
-                    )
-                    beriTahu("Auto-backup lokal aktif & cadangan pertama berhasil dibuat.")
+                    ubahPengaturan(pengaturan.copy(autoBackupAktif = true, autoBackupUri = uri.toString()))
+                    beriTahu("Auto-backup aktif. Cadangan diperbarui setiap data berubah.")
                 }.onFailure {
                     beriTahu("Gagal mengatur auto-backup: ${it.message}")
                 }
@@ -522,40 +558,52 @@ class MainActivity : ComponentActivity() {
                 ActivityResultContracts.CreateDocument("application/pdf")
             ) { uri ->
                 if (uri == null) return@rememberLauncherForActivityResult
-                runCatching {
-                    contentResolver.openOutputStream(uri)?.use { out ->
-                        eksporLaporanPdf(out, riwayat, targets, pengaturan, pdfTahunFilter, pdfBulanFilter)
-                    } ?: error("Gagal membuka file.")
-                }.onSuccess { beriTahu("Laporan PDF berhasil disimpan.") }
-                    .onFailure { beriTahu("Gagal membuat PDF: ${it.message}") }
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            contentResolver.openOutputStream(uri)?.use { out ->
+                                eksporLaporanPdf(out, riwayat, targets, pengaturan, pdfTahunFilter, pdfBulanFilter)
+                            } ?: error("Gagal membuka file.")
+                        }
+                    }.onSuccess { beriTahu("Laporan PDF berhasil disimpan.") }
+                        .onFailure { beriTahu("Gagal membuat PDF: ${it.message}") }
+                }
             }
 
             val eksporPngLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.CreateDocument("image/png")
             ) { uri ->
                 if (uri == null) return@rememberLauncherForActivityResult
-                runCatching {
-                    contentResolver.openOutputStream(uri)?.use { out ->
-                        eksporKartuRingkasanPng(out, riwayat, targets, pengaturan, tema)
-                    } ?: error("Gagal membuka file.")
-                }.onSuccess { beriTahu("Kartu ringkasan PNG berhasil disimpan.") }
-                    .onFailure { beriTahu("Gagal membuat gambar: ${it.message}") }
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            contentResolver.openOutputStream(uri)?.use { out ->
+                                eksporKartuRingkasanPng(out, riwayat, targets, pengaturan, tema)
+                            } ?: error("Gagal membuka file.")
+                        }
+                    }.onSuccess { beriTahu("Kartu ringkasan PNG berhasil disimpan.") }
+                        .onFailure { beriTahu("Gagal membuat gambar: ${it.message}") }
+                }
             }
 
             val imporJsonLauncher = rememberLauncherForActivityResult(
                 ActivityResultContracts.OpenDocument()
             ) { uri ->
                 if (uri == null) return@rememberLauncherForActivityResult
-                runCatching {
-                    val isi = contentResolver.openInputStream(uri)?.use { input ->
-                        input.bufferedReader(Charsets.UTF_8).readText()
-                    } ?: error("Gagal membaca file.")
-                    imporJsonLengkap(isi, pengaturan)
-                }.onSuccess { backup ->
-                    tampilDialogBackup = false
-                    pendingBackup = backup
-                }.onFailure {
-                    beriTahu("Gagal memulihkan backup: ${it.message}")
+                scope.launch {
+                    runCatching {
+                        withContext(Dispatchers.IO) {
+                            val isi = contentResolver.openInputStream(uri)?.use { bacaArsip(it, filesDir) }
+                                ?: error("Gagal membaca file.")
+                            val data = imporJsonLengkap(isi, pengaturan)
+                            data.copy(riwayat = sesuaikanLampiran(data.riwayat, filesDir))
+                        }
+                    }.onSuccess { backup ->
+                        tampilDialogBackup = false
+                        pendingBackup = backup
+                    }.onFailure {
+                        beriTahu("Gagal memulihkan backup: ${it.message}")
+                    }
                 }
             }
 
@@ -1407,7 +1455,7 @@ class MainActivity : ComponentActivity() {
                             jumlahTransaksi = riwayat.size,
                             jumlahTarget = targets.size,
                             autoBackupAktif = pengaturan.autoBackupAktif,
-                            autoBackupTerakhir = pengaturan.autoBackupTerakhir,
+                            autoBackupTerakhir = prefs.getLong(KEY_CADANGAN_TERAKHIR, 0L),
                             onEksporCsv = {
                                 tampilDialogBackup = false
                                 eksporCsvLauncher.launch("TabungKu_$stempel.csv")
@@ -1417,7 +1465,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onEksporJson = {
                                 tampilDialogBackup = false
-                                eksporJsonLauncher.launch("TabungKu_Backup_$stempel.json")
+                                eksporJsonLauncher.launch("TabungKu_Backup_$stempel.zip")
                             },
                             onEksporPdf = { tahun, bulan ->
                                 pdfTahunFilter = tahun
@@ -1430,11 +1478,11 @@ class MainActivity : ComponentActivity() {
                                 eksporPngLauncher.launch("TabungKu_Ringkasan_$stempel.png")
                             },
                             onImporJson = {
-                                imporJsonLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                imporJsonLauncher.launch(arrayOf("application/zip", "application/json", "*/*"))
                             },
                             onAturAutoBackup = {
                                 tampilDialogBackup = false
-                                autoBackupLauncher.launch("TabungKu_AutoBackup.json")
+                                autoBackupLauncher.launch("TabungKu_AutoBackup.zip")
                             },
                             onTutup = { tampilDialogBackup = false }
                         )
@@ -1657,8 +1705,8 @@ class MainActivity : ComponentActivity() {
                             },
                             onSelesai = { input ->
                                 if (mode == "matikan") {
-                                    if (!verifikasiPin(input, pengaturan.pinHash).valid) {
-                                        "PIN salah. Coba lagi."
+                                    if (!periksaPin(prefs, input, pengaturan.pinHash).valid) {
+                                        pesanPinSalah(prefs, "PIN salah. Coba lagi.")
                                     } else {
                                         ubahPengaturan(
                                             pengaturan.copy(
@@ -1675,7 +1723,7 @@ class MainActivity : ComponentActivity() {
                                     ubahPengaturan(
                                         pengaturan.copy(
                                             kunciPinAktif = true,
-                                            pinHash = hashPin(input)
+                                            pinHash = withContext(Dispatchers.Default) { hashPin(input) }
                                         )
                                     )
                                     modeDialogPin = null
@@ -1740,16 +1788,16 @@ class MainActivity : ComponentActivity() {
                                 judul = "TabungKu Terkunci",
                                 deskripsi = "Masukkan 4 digit PIN untuk melanjutkan.",
                                 onSelesai = { input ->
-                                    val verifikasi = verifikasiPin(input, pengaturan.pinHash)
+                                    val verifikasi = periksaPin(prefs, input, pengaturan.pinHash)
                                     if (verifikasi.valid) {
                                         if (verifikasi.perluUpgrade) {
-                                            ubahPengaturan(pengaturan.copy(pinHash = hashPin(input)))
+                                            ubahPengaturan(pengaturan.copy(pinHash = withContext(Dispatchers.Default) { hashPin(input) }))
                                         }
                                         getarHalus()
                                         terkunci = false
                                         null
                                     } else {
-                                        "PIN tidak cocok. Coba lagi."
+                                        pesanPinSalah(prefs, "PIN tidak cocok. Coba lagi.")
                                     }
                                 },
                                 tombolBiometrik = if (pengaturan.biometrikAktif && perangkatPunyaKunciLayar) {

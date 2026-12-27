@@ -521,16 +521,10 @@ fun hitungKebutuhanDeadline(target: TargetTabungan, terkumpul: Long, sembunyi: B
 
 
 // Salin gambar struk yang dipilih user ke folder internal app agar tetap aman & terbaca
-fun simpanGambarStruk(context: Context, uri: Uri): String? = runCatching {
-    val dir = File(context.filesDir, "struk").apply { mkdirs() }
-    val targetFile = File(dir, "struk_${System.currentTimeMillis()}.jpg")
-    context.contentResolver.openInputStream(uri)?.use { input ->
-        targetFile.outputStream().use { output ->
-            input.copyTo(output)
-        }
-    } ?: return null
-    targetFile.absolutePath
-}.getOrNull()
+fun simpanGambarStruk(context: Context, uri: Uri): String? {
+    val nama = simpanFotoKecil(context, uri, File(context.filesDir, "struk"))
+    return nama.takeIf { it.isNotEmpty() }?.let { File(context.filesDir, "struk/$it").absolutePath }
+}
 
 private const val KEY_RIWAYAT_LEGACY = "riwayat"
 private const val KEY_TARGET_LEGACY = "target"
@@ -658,7 +652,7 @@ fun simpanPengaturan(prefs: SharedPreferences, p: PengaturanApp) {
         .putString(KEY_TANTANGAN_JSON, tantanganKeJsonArray(p.tantanganList).toString())
         .putBoolean(KEY_AUTOBACKUP_AKTIF, p.autoBackupAktif)
         .putString(KEY_AUTOBACKUP_URI, p.autoBackupUri)
-        .putLong(KEY_AUTOBACKUP_TERAKHIR, p.autoBackupTerakhir)
+        .putLong(KEY_AUTOBACKUP_TERAKHIR, maxOf(p.autoBackupTerakhir, prefs.getLong(KEY_AUTOBACKUP_TERAKHIR, 0L)))
         .apply()
 }
 
