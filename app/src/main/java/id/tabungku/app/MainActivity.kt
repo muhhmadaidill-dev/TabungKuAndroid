@@ -1195,7 +1195,7 @@ class MainActivity : ComponentActivity() {
                         SnackbarHost(
                             hostState = snackbar,
                             modifier = Modifier
-                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
                                 .safeDrawingPadding()
                                 .padding(bottom = 76.dp, start = 20.dp, end = 20.dp)
                         )
@@ -2179,4 +2179,3 @@ private fun MenuKacaBawah(
             }
         }
     }
-}
