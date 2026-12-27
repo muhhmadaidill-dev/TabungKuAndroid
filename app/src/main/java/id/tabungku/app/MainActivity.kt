@@ -1071,6 +1071,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
 
+                                    }
 
                                         halamanSetelan(
                                                                                         bagian = layar,
@@ -1165,7 +1166,6 @@ class MainActivity : ComponentActivity() {
                                             onBukaBackup = { tampilDialogBackup = true },
                                             onMintaResetData = { tampilKonfirmasiReset = true }
                                         )
-                                                                                }
                                     }
                                 }
                                 JudulKaca(
