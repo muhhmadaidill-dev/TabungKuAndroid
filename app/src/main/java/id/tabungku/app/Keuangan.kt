@@ -534,7 +534,7 @@ fun LayarKeuangan(
     }
 
     if (formTampil) {
-        AlertDialog(
+        LembarForm(
             onDismissRequest = { tutupForm() },
             title = { Text((if (idEdit.isEmpty()) "Catat " else "Ubah ") + if (masuk) "Pemasukan" else "Pengeluaran") },
             text = {
@@ -602,7 +602,7 @@ fun LayarKeuangan(
 
     if (formBudget) {
         var isi by rememberSaveable { mutableStateOf(if (budget > 0) budget.toString() else "") }
-        AlertDialog(
+        LembarForm(
             onDismissRequest = { formBudget = false },
             title = { Text("Anggaran bulanan") },
             text = {

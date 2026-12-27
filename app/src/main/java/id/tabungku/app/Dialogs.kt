@@ -1123,7 +1123,7 @@ fun DialogBackup(
     val calSekarang = remember { Calendar.getInstance() }
     var modePdf by remember { mutableStateOf("BulanIni") } // "BulanIni", "BulanLalu", "Semua"
 
-    AlertDialog(
+    LembarForm(
         onDismissRequest = onTutup,
         title = { Text("Laporan, Ekspor & Backup") },
         text = {
@@ -1253,7 +1253,7 @@ fun DialogNominalPengingat(
     var teks by remember { mutableStateOf(nominalAwal.toString()) }
     var pesan by remember { mutableStateOf("") }
 
-    AlertDialog(
+    LembarForm(
         onDismissRequest = onTutup,
         title = { Text("Nominal Pengingat Harian") },
         text = {

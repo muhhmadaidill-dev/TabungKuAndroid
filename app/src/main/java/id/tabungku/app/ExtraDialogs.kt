@@ -143,7 +143,7 @@ fun DialogBudget(
     onTutup: () -> Unit
 ) {
     var teks by remember { mutableStateOf(if (budgetAwal > 0L) budgetAwal.toString() else "") }
-    AlertDialog(
+    LembarForm(
         onDismissRequest = onTutup,
         title = { Text("Anggaran Pengeluaran Bulanan") },
         text = {
@@ -196,7 +196,7 @@ fun DialogKategoriKustom(
     var listKeluar by remember { mutableStateOf(pengaturan.kategoriKustomKeluar) }
     val daftarSaatIni = if (tabJenis == "Tambah") listMasuk else listKeluar
 
-    AlertDialog(
+    LembarForm(
         onDismissRequest = onTutup,
         title = { Text("Kategori Kustom") },
         text = {
@@ -285,7 +285,7 @@ fun DialogTransaksiBerulang(
     var hariEksekusi by remember { mutableStateOf(2) }
     var targetId by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    LembarForm(
         onDismissRequest = onTutup,
         title = { Text("Transaksi Berulang") },
         text = {
@@ -315,13 +315,20 @@ fun DialogTransaksiBerulang(
                     }
                 }
                 if (frekuensi == "Mingguan") {
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         (1..7).forEach { h ->
-                            FilterChip(
-                                selected = hariEksekusi == h,
-                                onClick = { hariEksekusi = h },
-                                label = { Text(namaHariSingkat(h)) }
-                            )
+                            val aktif = hariEksekusi == h
+                            Box(
+                                Modifier.size(38.dp).clip(CircleShape)
+                                    .background(if (aktif) MaterialTheme.colorScheme.primary else Color(0x1FFFFFFF))
+                                    .clickable { hariEksekusi = h },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    namaHariSingkat(h), fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                                    color = if (aktif) MaterialTheme.colorScheme.onPrimary else Color.White
+                                )
+                            }
                         }
                     }
                 } else if (frekuensi == "Bulanan") {
