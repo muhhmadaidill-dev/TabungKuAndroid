@@ -47,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 fun LazyListScope.halamanSetelan(
-    bagian: String,
     pengaturan: PengaturanApp,
     tema: TemaWarna,
     perangkatPunyaKunciLayar: Boolean,
@@ -85,74 +84,99 @@ fun LazyListScope.halamanSetelan(
 ) {
     item(key = "setelan_header") {
         Text(
-            when (bagian) {
-                "Beranda" -> "Fitur Keuangan"
-                "Target" -> "Fitur Target"
-                "Riwayat" -> "Pengelolaan Transaksi"
-                else -> "Profil"
-            },
+            "Profil",
             color = Color.White,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold
         )
     }
 
-    // Fitur dipindahkan ke tab yang paling relevan.
-    item(key = "fitur_tersebar") {
+    // 1. Profil & Fitur Pintar
+    item(key = "setelan_profil") {
         Column(modifier = kacaModifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            when (bagian) {
-                "Beranda" -> {
-                    JudulSeksiSetelan("Keuangan", Icons.Rounded.AccountBalanceWallet, tema.aksen)
-                    BarisKlikSetelan(Icons.Rounded.AccountBalanceWallet, "Anggaran Bulanan",
-                        nilai = if (pengaturan.budgetBulanan > 0L) rupiah(pengaturan.budgetBulanan) else "Nonaktif",
-                        onClick = onBukaBudget)
-                }
-                "Target" -> {
-                    JudulSeksiSetelan("Fitur Target", Icons.Rounded.EmojiEvents, tema.aksen)
-                    BarisKlikSetelan(Icons.Rounded.SwapHoriz, "Alokasi Otomatis (Split)",
-                        nilai = "${pengaturan.aturanAlokasi.size} aturan", onClick = onBukaAlokasi)
-                    GarisHalus()
-                    BarisKlikSetelan(Icons.Rounded.EmojiEvents, "Tantangan Nabung",
-                        nilai = "${pengaturan.tantanganList.size} aktif", onClick = onBukaTantangan)
-                    GarisHalus()
-                    BarisKlikSetelan(Icons.Rounded.Schedule, "Kalkulator Simulasi Target",
-                        subjudul = "Hitung saran nabung harian / mingguan / bulanan", onClick = onBukaSimulasi)
-                    if (jumlahTarget >= 2) {
-                        GarisHalus()
-                        BarisKlikSetelan(Icons.Rounded.SwapHoriz, "Transfer Antar Target",
-                            subjudul = "Pindah saldo antar target dengan aman", onClick = onBukaTransfer)
-                    }
-                }
-                "Riwayat" -> {
-                    JudulSeksiSetelan("Pengelolaan Transaksi", Icons.Rounded.Payments, tema.aksen)
-                    BarisKlikSetelan(Icons.Rounded.AccountBalanceWallet, "Dompet & Sumber Dana",
-                        nilai = "${daftarDompet(pengaturan).size} dompet", onClick = onBukaDompet)
-                    GarisHalus()
-                    BarisKlikSetelan(Icons.Rounded.Payments, "Template Transaksi Cepat",
-                        nilai = "${pengaturan.templateTransaksi.size} preset", onClick = onBukaTemplate)
-                    GarisHalus()
-                    BarisKlikSetelan(Icons.Rounded.Autorenew, "Transaksi Berulang",
-                        nilai = "${pengaturan.transaksiBerulang.size} jadwal", onClick = onBukaBerulang)
-                    GarisHalus()
-                    BarisKlikSetelan(Icons.Rounded.Category, "Kategori Kustom",
-                        nilai = "${pengaturan.kategoriKustomMasuk.size + pengaturan.kategoriKustomKeluar.size} item",
-                        onClick = onBukaKategoriKustom)
-                }
-                else -> {
-                    JudulSeksiSetelan("Profil", Icons.Rounded.Person, tema.aksen)
-                    BarisKlikSetelan(Icons.Rounded.Person, "Nama Panggilan",
-                        nilai = pengaturan.namaPanggilan.ifBlank { "Atur" }, onClick = onUbahNamaPanggilan)
-                    GarisHalus()
-                    BarisKlikSetelan(Icons.Rounded.EmojiEvents, "Pencapaian (Badges)",
-                        subjudul = "$jumlahPencapaianTerbuka dari $totalPencapaian terbuka",
-                        onClick = onBukaPencapaian)
-                }
+            JudulSeksiSetelan("Profil & Pintar", Icons.Rounded.Person, tema.aksen)
+
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.Person,
+                judul = "Nama Panggilan",
+                nilai = pengaturan.namaPanggilan.ifBlank { "Atur" },
+                onClick = onUbahNamaPanggilan
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.EmojiEvents,
+                judul = "Pencapaian (Badges)",
+                subjudul = "$jumlahPencapaianTerbuka dari $totalPencapaian terbuka",
+                onClick = onBukaPencapaian
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.AccountBalanceWallet,
+                judul = "Dompet & Sumber Dana",
+                nilai = "${daftarDompet(pengaturan).size} dompet",
+                onClick = onBukaDompet
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.Payments,
+                judul = "Template Transaksi Cepat",
+                nilai = "${pengaturan.templateTransaksi.size} preset",
+                onClick = onBukaTemplate
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.SwapHoriz,
+                judul = "Alokasi Otomatis (Split)",
+                nilai = "${pengaturan.aturanAlokasi.size} aturan",
+                onClick = onBukaAlokasi
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.EmojiEvents,
+                judul = "Tantangan Nabung",
+                nilai = "${pengaturan.tantanganList.size} aktif",
+                onClick = onBukaTantangan
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.Schedule,
+                judul = "Kalkulator Simulasi Target",
+                subjudul = "Hitung saran nabung harian / mingguan / bulanan",
+                onClick = onBukaSimulasi
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.AccountBalanceWallet,
+                judul = "Anggaran Bulanan",
+                nilai = if (pengaturan.budgetBulanan > 0L) rupiah(pengaturan.budgetBulanan) else "Nonaktif",
+                onClick = onBukaBudget
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.Autorenew,
+                judul = "Transaksi Berulang",
+                nilai = "${pengaturan.transaksiBerulang.size} jadwal",
+                onClick = onBukaBerulang
+            )
+            GarisHalus()
+            BarisKlikSetelan(
+                ikon = Icons.Rounded.Category,
+                judul = "Kategori Kustom",
+                nilai = "${pengaturan.kategoriKustomMasuk.size + pengaturan.kategoriKustomKeluar.size} item",
+                onClick = onBukaKategoriKustom
+            )
+            if (jumlahTarget >= 2) {
+                GarisHalus()
+                BarisKlikSetelan(
+                    ikon = Icons.Rounded.SwapHoriz,
+                    judul = "Transfer Antar Target",
+                    subjudul = "Pindah saldo antar target dengan aman",
+                    onClick = onBukaTransfer
+                )
             }
         }
     }
 
-    // Pengaturan pribadi hanya ditampilkan pada tab Profil.
-    if (bagian == "Profil") {
     // 2. Tampilan
     item(key = "setelan_tampilan") {
         Column(
@@ -448,7 +472,6 @@ fun LazyListScope.halamanSetelan(
                 )
             }
         }
-    }
     }
 }
 
