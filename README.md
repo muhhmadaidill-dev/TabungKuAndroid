@@ -1,4 +1,4 @@
-# TabungKu (Android) — v4.1
+# TabungKu (Android) — v4.2
 
 **[⬇️ Unduh APK](https://github.com/muhhmadaidill-dev/TabungKuAndroid/releases/latest/download/TabungKu.apk)** · [Situs](https://muhhmadaidill-dev.github.io/TabungKu.Web/) · [Kebijakan Privasi](PRIVACY.md)
 
