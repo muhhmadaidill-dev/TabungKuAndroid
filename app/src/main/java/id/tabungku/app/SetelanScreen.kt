@@ -83,30 +83,16 @@ fun LazyListScope.halamanSetelan(
     onBukaBackup: () -> Unit,
     onMintaResetData: () -> Unit
 ) {
-    item(key = "setelan_header") {
-        Text(
-            when (bagian) {
-                "Beranda" -> "Fitur Keuangan"
-                "Target" -> "Fitur Target"
-                "Riwayat" -> "Pengelolaan Transaksi"
-                else -> "Profil"
-            },
-            color = Color.White,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
-        )
+    if (bagian == "Profil") {
+        item(key = "setelan_header") {
+            Text("Profil", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
     }
 
     // Fitur dipindahkan ke tab yang paling relevan.
     item(key = "fitur_tersebar") {
         Column(modifier = kacaModifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (bagian) {
-                "Beranda" -> {
-                    JudulSeksiSetelan("Keuangan", Icons.Rounded.AccountBalanceWallet, tema.aksen)
-                    BarisKlikSetelan(Icons.Rounded.AccountBalanceWallet, "Anggaran Bulanan",
-                        nilai = if (pengaturan.budgetBulanan > 0L) rupiah(pengaturan.budgetBulanan) else "Nonaktif",
-                        onClick = onBukaBudget)
-                }
                 "Target" -> {
                     JudulSeksiSetelan("Fitur Target", Icons.Rounded.EmojiEvents, tema.aksen)
                     BarisKlikSetelan(Icons.Rounded.SwapHoriz, "Alokasi Otomatis (Split)",

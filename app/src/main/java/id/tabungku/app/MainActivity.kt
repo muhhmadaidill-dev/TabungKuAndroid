@@ -1,5 +1,6 @@
 package id.tabungku.app
 
+import androidx.compose.foundation.lazy.LazyListScope
 import android.Manifest
 import android.app.Activity
 import android.app.KeyguardManager
@@ -45,7 +46,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Search
@@ -265,6 +266,7 @@ class MainActivity : ComponentActivity() {
             }
 
             var halaman by remember { mutableStateOf("Beranda") }
+            var bukaKelola by remember { mutableStateOf(false) }
 
             // State dialog
             var tampilDialogTransaksi by remember { mutableStateOf(false) }
@@ -637,6 +639,102 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
 
+                                    val fiturTab: LazyListScope.() -> Unit = {
+                                        halamanSetelan(
+                                            bagian = layar,
+                                            pengaturan = pengaturan,
+                                            tema = tema,
+                                            perangkatPunyaKunciLayar = perangkatPunyaKunciLayar,
+                                            jumlahTransaksi = riwayat.size,
+                                            jumlahTarget = targets.size,
+                                            jumlahPencapaianTerbuka = daftarPencapaian.count { it.terbuka },
+                                            totalPencapaian = daftarPencapaian.size,
+                                            kacaModifier = Modifier.fillMaxWidth().kaca(kacaBrush),
+                                            onUbahNamaPanggilan = { tampilDialogNama = true },
+                                            onUbahTema = { namaTema ->
+                                                getarHalus()
+                                                ubahPengaturan(pengaturan.copy(tema = namaTema))
+                                            },
+                                            onUbahIntensitasKaca = { v ->
+                                                ubahPengaturan(pengaturan.copy(intensitasKaca = v))
+                                            },
+                                            onUbahSkalaTeks = { v ->
+                                                ubahPengaturan(pengaturan.copy(skalaTeks = v))
+                                            },
+                                            onUbahSembunyiSaldo = { aktif ->
+                                                getarHalus()
+                                                ubahPengaturan(pengaturan.copy(sembunyikanSaldo = aktif))
+                                            },
+                                            onUbahHaptic = { aktif ->
+                                                ubahPengaturan(pengaturan.copy(hapticAktif = aktif))
+                                            },
+                                            onTogglePengingat = { aktif ->
+                                                if (!aktif) {
+                                                    ubahPengaturan(pengaturan.copy(pengingatAktif = false))
+                                                    beriTahu("Pengingat dimatikan.")
+                                                } else if (
+                                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                    ContextCompat.checkSelfPermission(
+                                                        this@MainActivity,
+                                                        Manifest.permission.POST_NOTIFICATIONS
+                                                    ) != PackageManager.PERMISSION_GRANTED
+                                                ) {
+                                                    izinNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                                } else {
+                                                    ubahPengaturan(pengaturan.copy(pengingatAktif = true))
+                                                    beriTahu("Pengingat aktif pukul ${formatJam(pengaturan.pengingatJam, pengaturan.pengingatMenit)}.")
+                                                }
+                                            },
+                                            onToggleHariPengingat = { hari ->
+                                                val sekarang = pengaturan.pengingatHari
+                                                val baru = if (hari in sekarang) {
+                                                    if (sekarang.size > 1) sekarang - hari else sekarang
+                                                } else {
+                                                    sekarang + hari
+                                                }
+                                                ubahPengaturan(pengaturan.copy(pengingatHari = baru))
+                                            },
+                                            onTogglePengingatSmart = { aktif ->
+                                                ubahPengaturan(pengaturan.copy(pengingatHanyaJikaBelumNabung = aktif))
+                                            },
+                                            onPilihJamPengingat = {
+                                                TimePickerDialog(
+                                                    this@MainActivity,
+                                                    { _, jam, menit ->
+                                                        ubahPengaturan(
+                                                            pengaturan.copy(
+                                                                pengingatJam = jam,
+                                                                pengingatMenit = menit
+                                                            )
+                                                        )
+                                                        beriTahu("Jam pengingat diatur ke ${formatJam(jam, menit)}.")
+                                                    },
+                                                    pengaturan.pengingatJam,
+                                                    pengaturan.pengingatMenit,
+                                                    true
+                                                ).show()
+                                            },
+                                            onPilihNominalPengingat = { tampilDialogNominalPengingat = true },
+                                            onBukaBudget = { tampilDialogBudget = true },
+                                            onBukaKategoriKustom = { tampilDialogKategori = true },
+                                            onBukaBerulang = { tampilDialogBerulang = true },
+                                            onBukaDompet = { tampilDialogDompet = true },
+                                            onBukaTemplate = { tampilDialogTemplate = true },
+                                            onBukaAlokasi = { tampilDialogAlokasi = true },
+                                            onBukaTantangan = { tampilDialogTantangan = true },
+                                            onBukaSimulasi = { tampilDialogSimulasi = true },
+                                            onBukaTransfer = { tampilDialogTransfer = true },
+                                            onBukaPencapaian = { tampilDialogPencapaian = true },
+                                            onTogglePin = { aktif -> modeDialogPin = if (aktif) "buat" else "matikan" },
+                                            onUbahPin = { modeDialogPin = "ubah" },
+                                            onToggleBiometrik = { aktif ->
+                                                ubahPengaturan(pengaturan.copy(biometrikAktif = aktif))
+                                            },
+                                            onBukaBackup = { tampilDialogBackup = true },
+                                            onMintaResetData = { tampilKonfirmasiReset = true }
+                                        )
+                                    }
+
                                     when (layar) {
                                         "Beranda" -> {
                                             item(key = "saldo") {
@@ -759,21 +857,6 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
 
-                                            item(key = "keuangan") {
-                                                Column(
-                                                    Modifier.fillMaxWidth().kaca(kacaBrush)
-                                                        .clickable { getarHalus(); tampilKeuangan = true }
-                                                        .padding(20.dp)
-                                                ) {
-                                                    Text("💰 Catatan Keuangan", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                                                    val bulan = remember(keuangan) { ringkasBulan(keuangan, 0) }
-                                                    Text("Pemasukan, pengeluaran, dan scan struk", color = Pudar, fontSize = 13.sp)
-                                                    Spacer(Modifier.height(8.dp))
-                                                    Text("Masuk ${tampilNominal(bulan.masuk, pengaturan.sembunyikanSaldo)}", color = HijauMuda, fontSize = 13.sp)
-                                                    Text("Keluar ${tampilNominal(bulan.keluar, pengaturan.sembunyikanSaldo)}", color = MerahMuda, fontSize = 13.sp)
-                                                }
-                                            }
-
                                             if (targets.isNotEmpty()) {
                                                 item(key = "ringkas_target_judul") {
                                                     Row(
@@ -804,18 +887,6 @@ class MainActivity : ComponentActivity() {
                                                         onNabung = { bukaTambahTransaksi("Tambah", t.id) }
                                                     )
                                                 }
-                                            }
-
-                                            item(key = "insight") {
-                                                Insight(
-                                                    riwayat = riwayat,
-                                                    saldo = saldo,
-                                                    target = totalTarget,
-                                                    pengaturan = pengaturan,
-                                                    format = { tampilNominal(it, pengaturan.sembunyikanSaldo) },
-                                                    accent = aksen,
-                                                    modifier = Modifier.efekScroll(daftar, "insight").fillMaxWidth().kaca(kacaBrush).padding(22.dp)
-                                                )
                                             }
 
                                             item(key = "judul_riwayat_beranda") {
@@ -851,6 +922,33 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 }
                                             }
+
+                                            item(key = "keuangan") {
+                                                Column(
+                                                    Modifier.fillMaxWidth().kaca(kacaBrush)
+                                                        .clickable { getarHalus(); tampilKeuangan = true }
+                                                        .padding(20.dp)
+                                                ) {
+                                                    Text("💰 Catatan Keuangan", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                                    val bulan = remember(keuangan) { ringkasBulan(keuangan, 0) }
+                                                    Text("Pemasukan, pengeluaran, dan scan struk", color = Pudar, fontSize = 13.sp)
+                                                    Spacer(Modifier.height(8.dp))
+                                                    Text("Masuk ${tampilNominal(bulan.masuk, pengaturan.sembunyikanSaldo)}", color = HijauMuda, fontSize = 13.sp)
+                                                    Text("Keluar ${tampilNominal(bulan.keluar, pengaturan.sembunyikanSaldo)}", color = MerahMuda, fontSize = 13.sp)
+                                                }
+                                            }
+
+                                            item(key = "insight") {
+                                                Insight(
+                                                    riwayat = riwayat,
+                                                    saldo = saldo,
+                                                    target = totalTarget,
+                                                    pengaturan = pengaturan,
+                                                    format = { tampilNominal(it, pengaturan.sembunyikanSaldo) },
+                                                    accent = aksen,
+                                                    modifier = Modifier.efekScroll(daftar, "insight").fillMaxWidth().kaca(kacaBrush).padding(22.dp)
+                                                )
+                                            }
                                         }
 
                                         "Target" -> {
@@ -862,17 +960,6 @@ class MainActivity : ComponentActivity() {
                                                 ) {
                                                     Text("Target Tabungan", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                        if (targets.size >= 2) {
-                                                            FilledTonalIconButton(
-                                                                onClick = { tampilDialogTransfer = true },
-                                                                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                                                                    containerColor = Color(0x33FFFFFF),
-                                                                    contentColor = aksen
-                                                                )
-                                                            ) {
-                                                                Icon(Icons.Rounded.SwapHoriz, contentDescription = "Transfer antar target")
-                                                            }
-                                                        }
                                                         Button(
                                                             onClick = { bukaTambahTarget() },
                                                             colors = ButtonDefaults.buttonColors(containerColor = aksen, contentColor = tema.latar[0]),
@@ -902,6 +989,8 @@ class MainActivity : ComponentActivity() {
                                                     )
                                                 }
                                             }
+
+                                            fiturTab()
 
                                             if (targets.isEmpty()) {
                                                 item(key = "target_kosong") {
@@ -944,16 +1033,18 @@ class MainActivity : ComponentActivity() {
                                                 ) {
                                                     Text("Riwayat Transaksi", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                                                     FilledTonalIconButton(
-                                                        onClick = { tampilDialogBackup = true },
+                                                        onClick = { bukaKelola = !bukaKelola },
                                                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                                                             containerColor = Color(0x33FFFFFF),
                                                             contentColor = aksen
                                                         )
                                                     ) {
-                                                        Icon(Icons.Rounded.Download, contentDescription = "Laporan & Backup")
+                                                        Icon(Icons.Rounded.Tune, contentDescription = "Kelola transaksi")
                                                     }
                                                 }
                                             }
+
+                                            if (bukaKelola) fiturTab()
 
                                             item(key = "riwayat_cari") {
                                                 OutlinedTextField(
@@ -1073,99 +1164,7 @@ class MainActivity : ComponentActivity() {
 
                                     }
 
-                                        halamanSetelan(
-                                            bagian = layar,
-                                            pengaturan = pengaturan,
-                                            tema = tema,
-                                            perangkatPunyaKunciLayar = perangkatPunyaKunciLayar,
-                                            jumlahTransaksi = riwayat.size,
-                                            jumlahTarget = targets.size,
-                                            jumlahPencapaianTerbuka = daftarPencapaian.count { it.terbuka },
-                                            totalPencapaian = daftarPencapaian.size,
-                                            kacaModifier = Modifier.fillMaxWidth().kaca(kacaBrush),
-                                            onUbahNamaPanggilan = { tampilDialogNama = true },
-                                            onUbahTema = { namaTema ->
-                                                getarHalus()
-                                                ubahPengaturan(pengaturan.copy(tema = namaTema))
-                                            },
-                                            onUbahIntensitasKaca = { v ->
-                                                ubahPengaturan(pengaturan.copy(intensitasKaca = v))
-                                            },
-                                            onUbahSkalaTeks = { v ->
-                                                ubahPengaturan(pengaturan.copy(skalaTeks = v))
-                                            },
-                                            onUbahSembunyiSaldo = { aktif ->
-                                                getarHalus()
-                                                ubahPengaturan(pengaturan.copy(sembunyikanSaldo = aktif))
-                                            },
-                                            onUbahHaptic = { aktif ->
-                                                ubahPengaturan(pengaturan.copy(hapticAktif = aktif))
-                                            },
-                                            onTogglePengingat = { aktif ->
-                                                if (!aktif) {
-                                                    ubahPengaturan(pengaturan.copy(pengingatAktif = false))
-                                                    beriTahu("Pengingat dimatikan.")
-                                                } else if (
-                                                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                                    ContextCompat.checkSelfPermission(
-                                                        this@MainActivity,
-                                                        Manifest.permission.POST_NOTIFICATIONS
-                                                    ) != PackageManager.PERMISSION_GRANTED
-                                                ) {
-                                                    izinNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                                } else {
-                                                    ubahPengaturan(pengaturan.copy(pengingatAktif = true))
-                                                    beriTahu("Pengingat aktif pukul ${formatJam(pengaturan.pengingatJam, pengaturan.pengingatMenit)}.")
-                                                }
-                                            },
-                                            onToggleHariPengingat = { hari ->
-                                                val sekarang = pengaturan.pengingatHari
-                                                val baru = if (hari in sekarang) {
-                                                    if (sekarang.size > 1) sekarang - hari else sekarang
-                                                } else {
-                                                    sekarang + hari
-                                                }
-                                                ubahPengaturan(pengaturan.copy(pengingatHari = baru))
-                                            },
-                                            onTogglePengingatSmart = { aktif ->
-                                                ubahPengaturan(pengaturan.copy(pengingatHanyaJikaBelumNabung = aktif))
-                                            },
-                                            onPilihJamPengingat = {
-                                                TimePickerDialog(
-                                                    this@MainActivity,
-                                                    { _, jam, menit ->
-                                                        ubahPengaturan(
-                                                            pengaturan.copy(
-                                                                pengingatJam = jam,
-                                                                pengingatMenit = menit
-                                                            )
-                                                        )
-                                                        beriTahu("Jam pengingat diatur ke ${formatJam(jam, menit)}.")
-                                                    },
-                                                    pengaturan.pengingatJam,
-                                                    pengaturan.pengingatMenit,
-                                                    true
-                                                ).show()
-                                            },
-                                            onPilihNominalPengingat = { tampilDialogNominalPengingat = true },
-                                            onBukaBudget = { tampilDialogBudget = true },
-                                            onBukaKategoriKustom = { tampilDialogKategori = true },
-                                            onBukaBerulang = { tampilDialogBerulang = true },
-                                            onBukaDompet = { tampilDialogDompet = true },
-                                            onBukaTemplate = { tampilDialogTemplate = true },
-                                            onBukaAlokasi = { tampilDialogAlokasi = true },
-                                            onBukaTantangan = { tampilDialogTantangan = true },
-                                            onBukaSimulasi = { tampilDialogSimulasi = true },
-                                            onBukaTransfer = { tampilDialogTransfer = true },
-                                            onBukaPencapaian = { tampilDialogPencapaian = true },
-                                            onTogglePin = { aktif -> modeDialogPin = if (aktif) "buat" else "matikan" },
-                                            onUbahPin = { modeDialogPin = "ubah" },
-                                            onToggleBiometrik = { aktif ->
-                                                ubahPengaturan(pengaturan.copy(biometrikAktif = aktif))
-                                            },
-                                            onBukaBackup = { tampilDialogBackup = true },
-                                            onMintaResetData = { tampilKonfirmasiReset = true }
-                                        )
+                                        if (layar == "Profil") fiturTab()
                                     }
                                 JudulKaca(
                                     tampil = judulKecil,
