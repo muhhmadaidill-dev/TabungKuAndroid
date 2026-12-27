@@ -536,24 +536,35 @@ fun LayarKeuangan(
     if (formTampil) {
         LembarForm(
             onDismissRequest = { tutupForm() },
-            title = { Text((if (idEdit.isEmpty()) "Catat " else "Ubah ") + if (masuk) "Pemasukan" else "Pengeluaran") },
-            text = {
+            judul = (if (masuk) "💰 " else "💸 ") + (if (idEdit.isEmpty()) "Catat " else "Ubah ") + if (masuk) "Pemasukan" else "Pengeluaran",
+            tombol = "Simpan",
+            tombolAktif = (nominal.toLongOrNull() ?: 0L) > 0L,
+            onTombol = {
+                val baru = CatatanUang(
+                    id = idEdit.ifEmpty { UUID.randomUUID().toString() }, masuk = masuk, jumlah = nominal.toLong(),
+                    kategori = kategori, catatan = catatan.trim(), waktu = waktu, foto = foto
+                )
+                onUbah((daftar.filterNot { it.id == baru.id } + baru).sortedByDescending { it.waktu })
+                formTampil = false
+            }
+        ) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (pesan.isNotEmpty()) Text(pesan, fontSize = 13.sp)
                     OutlinedTextField(
                         value = nominal,
                         onValueChange = { v -> nominal = v.filter { it.isDigit() }.take(9) },
                         label = { Text("Nominal (Rp)") },
+                        modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         supportingText = { nominal.toLongOrNull()?.let { Text(rupiah(it)) } },
                         singleLine = true
                     )
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         (if (masuk) UANG_MASUK else UANG_KELUAR).forEach { k ->
-                            FilterChip(selected = kategori == k, onClick = { kategori = k }, label = { Text(k) })
+                            FilterChip(selected = kategori == k, onClick = { kategori = k }, label = { Text("${emojiUntukKategori(k)} $k") })
                         }
                     }
-                    OutlinedTextField(value = catatan, onValueChange = { catatan = it.take(60) }, label = { Text("Catatan") }, singleLine = true)
+                    OutlinedTextField(value = catatan, onValueChange = { catatan = it.take(60) }, label = { Text("Catatan") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     TextButton(onClick = {
                         val kal = Calendar.getInstance().apply { timeInMillis = waktu }
                         DatePickerDialog(context, { _, t, b, h ->
@@ -568,22 +579,7 @@ fun LayarKeuangan(
                         }
                     }) { Text(if (konfirmasiHapus) "Ketuk sekali lagi untuk menghapus" else "Hapus catatan", color = Color(0xFFB3261E)) }
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = (nominal.toLongOrNull() ?: 0L) > 0L,
-                    onClick = {
-                        val baru = CatatanUang(
-                            id = idEdit.ifEmpty { UUID.randomUUID().toString() }, masuk = masuk, jumlah = nominal.toLong(),
-                            kategori = kategori, catatan = catatan.trim(), waktu = waktu, foto = foto
-                        )
-                        onUbah((daftar.filterNot { it.id == baru.id } + baru).sortedByDescending { it.waktu })
-                        formTampil = false
-                    }
-                ) { Text("Simpan") }
-            },
-            dismissButton = { TextButton(onClick = { tutupForm() }) { Text("Batal") } }
-        )
+        }
     }
 
     if (lihatFoto.isNotEmpty()) {
@@ -604,16 +600,15 @@ fun LayarKeuangan(
         var isi by rememberSaveable { mutableStateOf(if (budget > 0) budget.toString() else "") }
         LembarForm(
             onDismissRequest = { formBudget = false },
-            title = { Text("Anggaran bulanan") },
-            text = {
+            judul = "🎯 Anggaran Bulanan",
+            tombol = "Simpan Anggaran",
+            onTombol = { onUbahBudget(isi.toLongOrNull() ?: 0L); formBudget = false }
+        ) {
                 OutlinedTextField(
                     value = isi, onValueChange = { v -> isi = v.filter { it.isDigit() }.take(10) },
                     label = { Text("Batas (Rp), kosongkan untuk mematikan") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true
                 )
-            },
-            confirmButton = { TextButton(onClick = { onUbahBudget(isi.toLongOrNull() ?: 0L); formBudget = false }) { Text("Simpan") } },
-            dismissButton = { TextButton(onClick = { formBudget = false }) { Text("Batal") } }
-        )
+        }
     }
 }

@@ -1125,8 +1125,8 @@ fun DialogBackup(
 
     LembarForm(
         onDismissRequest = onTutup,
-        title = { Text("Laporan, Ekspor & Backup") },
-        text = {
+        judul = "📄 Laporan, Ekspor & Backup",
+    ) {
             Column(
                 Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1237,11 +1237,7 @@ fun DialogBackup(
                     Text("Pulihkan Backup JSON (Gabung / Timpa)")
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onTutup) { Text("Tutup") }
-        }
-    )
+    }
 }
 
 @Composable
@@ -1255,8 +1251,13 @@ fun DialogNominalPengingat(
 
     LembarForm(
         onDismissRequest = onTutup,
-        title = { Text("Nominal Pengingat Harian") },
-        text = {
+        judul = "🔔 Nominal Pengingat Harian",
+        tombol = "Simpan",
+        onTombol = {
+            val angka = teks.toLongOrNull()
+            if (angka == null || angka < 1_000L) pesan = "Minimal Rp1.000." else onSimpan(angka)
+        }
+    ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = teks,
@@ -1287,23 +1288,7 @@ fun DialogNominalPengingat(
                     Text(pesan, color = Color(0xFFFCA5A5), fontSize = 13.sp)
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                val angka = teks.toLongOrNull()
-                if (angka == null || angka < 1_000L) {
-                    pesan = "Minimal Rp1.000."
-                    return@TextButton
-                }
-                onSimpan(angka)
-            }) {
-                Text("Simpan", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onTutup) { Text("Batal") }
-        }
-    )
+    }
 }
 
 @Composable

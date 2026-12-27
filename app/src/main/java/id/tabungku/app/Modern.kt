@@ -5,6 +5,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,32 +57,43 @@ fun TemaAplikasi(tema: TemaWarna, isi: @Composable () -> Unit) {
     )
 }
 
-/** Form dalam lembar dari bawah; parameternya sama dengan AlertDialog. */
+/** Form dalam lembar dari bawah: judul + tombol tutup, isi yang bisa digulir, dan satu tombol utama. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LembarForm(
     onDismissRequest: () -> Unit,
-    title: @Composable () -> Unit,
-    text: @Composable () -> Unit,
-    confirmButton: @Composable () -> Unit,
-    dismissButton: (@Composable () -> Unit)? = null
+    judul: String,
+    tombol: String? = null,
+    tombolAktif: Boolean = true,
+    onTombol: () -> Unit = {},
+    isi: @Composable () -> Unit
 ) {
+    val warna = MaterialTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            androidx.compose.material3.ProvideTextStyle(MaterialTheme.typography.titleLarge) { title() }
-            Box(Modifier.weight(1f, fill = false)) { text() }
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
-            ) {
-                dismissButton?.invoke()
-                confirmButton()
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    judul, color = Color.White, fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = onDismissRequest) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Tutup", tint = Color.White)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.weight(1f, fill = false)) { isi() }
+            if (tombol != null) {
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = onTombol,
+                    enabled = tombolAktif,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(containerColor = warna.primary, contentColor = warna.onPrimary),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) { Text(tombol, fontWeight = FontWeight.Bold) }
             }
         }
     }

@@ -145,8 +145,10 @@ fun DialogBudget(
     var teks by remember { mutableStateOf(if (budgetAwal > 0L) budgetAwal.toString() else "") }
     LembarForm(
         onDismissRequest = onTutup,
-        title = { Text("Anggaran Pengeluaran Bulanan") },
-        text = {
+        judul = "🎯 Anggaran Bulanan",
+        tombol = "Simpan Anggaran",
+        onTombol = { onSimpan(teks.toLongOrNull() ?: 0L) }
+    ) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "Batas maksimal pengambilan ('Ambil') per bulan. Isi 0 untuk mematikan anggaran.",
@@ -173,14 +175,7 @@ fun DialogBudget(
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSimpan(teks.toLongOrNull() ?: 0L) }) {
-                Text("Simpan", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = { TextButton(onClick = onTutup) { Text("Batal") } }
-    )
+    }
 }
 
 @Composable
@@ -198,9 +193,12 @@ fun DialogKategoriKustom(
 
     LembarForm(
         onDismissRequest = onTutup,
-        title = { Text("Kategori Kustom") },
-        text = {
+        judul = "🏷️ Kategori Kustom",
+        tombol = "Simpan Kategori",
+        onTombol = { onSimpan(listMasuk, listKeluar) }
+    ) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Buat kategori sendiri lengkap dengan ikonnya.", fontSize = 12.sp, color = Color(0xB3FFFFFF))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = tabJenis == "Tambah", onClick = { tabJenis = "Tambah" }, label = { Text("Nabung") })
                     FilterChip(selected = tabJenis == "Ambil", onClick = { tabJenis = "Ambil" }, label = { Text("Ambil") })
@@ -217,15 +215,15 @@ fun DialogKategoriKustom(
                         ) { Text(e, fontSize = 16.sp) }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = nama,
-                        onValueChange = { nama = it.take(18) },
-                        label = { Text("Nama kategori") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f)
-                    )
-                    FilledTonalIconButton(onClick = {
+                OutlinedTextField(
+                    value = nama,
+                    onValueChange = { nama = it.take(18) },
+                    label = { Text("Nama kategori") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                FilledTonalButton(
+                    onClick = {
                         val bersih = nama.trim()
                         if (bersih.isNotEmpty()) {
                             val item = KategoriItem(bersih, emoji)
@@ -233,9 +231,12 @@ fun DialogKategoriKustom(
                             else listKeluar = (listKeluar + item).distinctBy { it.nama.lowercase() }
                             nama = ""
                         }
-                    }) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Tambah kategori")
-                    }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Tambah Kategori")
                 }
                 if (daftarSaatIni.isEmpty()) {
                     Text("Belum ada kategori kustom.", fontSize = 12.sp, color = Color(0xB3FFFFFF))
@@ -260,14 +261,7 @@ fun DialogKategoriKustom(
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSimpan(listMasuk, listKeluar) }) {
-                Text("Simpan", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = { TextButton(onClick = onTutup) { Text("Batal") } }
-    )
+    }
 }
 
 @Composable
@@ -287,8 +281,10 @@ fun DialogTransaksiBerulang(
 
     LembarForm(
         onDismissRequest = onTutup,
-        title = { Text("Transaksi Berulang") },
-        text = {
+        judul = "🔁 Transaksi Berulang",
+        tombol = "Simpan Jadwal",
+        onTombol = { onSimpan(list) }
+    ) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     "Otomatis dicatat saat aplikasi dibuka sesuai jadwal.",
@@ -356,10 +352,10 @@ fun DialogTransaksiBerulang(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                Button(
+                FilledTonalButton(
                     onClick = {
-                        val n = nominal.toLongOrNull() ?: return@Button
-                        if (n <= 0L) return@Button
+                        val n = nominal.toLongOrNull() ?: return@FilledTonalButton
+                        if (n <= 0L) return@FilledTonalButton
                         list = list + TransaksiBerulang(
                             judul = jenis,
                             jumlah = n,
@@ -372,8 +368,7 @@ fun DialogTransaksiBerulang(
                         nominal = ""
                         catatan = ""
                     },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
@@ -408,14 +403,7 @@ fun DialogTransaksiBerulang(
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { onSimpan(list) }) {
-                Text("Simpan", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = { TextButton(onClick = onTutup) { Text("Batal") } }
-    )
+    }
 }
 
 @Composable
