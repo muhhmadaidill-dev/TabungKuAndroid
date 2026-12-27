@@ -85,7 +85,12 @@ fun LazyListScope.halamanSetelan(
 ) {
     item(key = "setelan_header") {
         Text(
-            "Profil",
+            when (bagian) {
+                "Beranda" -> "Fitur Keuangan"
+                "Target" -> "Fitur Target"
+                "Riwayat" -> "Pengelolaan Transaksi"
+                else -> "Profil"
+            },
             color = Color.White,
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold
