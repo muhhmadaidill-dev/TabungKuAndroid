@@ -88,7 +88,11 @@ fun LazyListScope.halamanSetelan(
             "Profil",
             color = Color.White,
             fontSize = 20.sp,
-            fontWeight = FontWeight.Bo    // Fitur dipindahkan ke tab yang paling relevan.
+            fontWeight = FontWeight.Bold
+        )
+    }
+
+    // Fitur dipindahkan ke tab yang paling relevan.
     item(key = "fitur_tersebar") {
         Column(modifier = kacaModifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (bagian) {
@@ -144,10 +148,6 @@ fun LazyListScope.halamanSetelan(
 
     // Pengaturan pribadi hanya ditampilkan pada tab Profil.
     if (bagian == "Profil") {
- }
-        }
-    }
-
     // 2. Tampilan
     item(key = "setelan_tampilan") {
         Column(
@@ -441,9 +441,9 @@ fun LazyListScope.halamanSetelan(
                         .background(Color(0x26FFFFFF))
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
-         
-    }   }
+            }
         }
+    }
     }
 }
 
