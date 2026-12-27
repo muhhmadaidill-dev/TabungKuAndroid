@@ -52,6 +52,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 import kotlin.math.roundToLong
 
@@ -217,15 +220,14 @@ fun DialogTransaksi(
         if (kategori !in daftarKategori) kategori = daftarKategori.first()
     }
 
+    val scope = rememberCoroutineScope()
     val pilihFotoLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            val saved = simpanGambarStruk(context, uri)
-            if (saved != null) {
-                lampiranPath = saved
-            } else {
-                pesan = "Gagal memuat gambar struk."
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) { simpanGambarStruk(context, uri) }
+                if (saved != null) lampiranPath = saved else pesan = "Gagal memuat gambar struk."
             }
         }
     }
@@ -746,12 +748,13 @@ fun DialogTransaksi(
                 }
 
                 // Pratinjau struk bila ada
-                val previewBmp = remember(lampiranPath) {
-                    lampiranPath?.let { path ->
-                        val f = File(path)
-                        if (f.exists()) runCatching { BitmapFactory.decodeFile(path) }.getOrNull() else null
+                val previewDimuat by produceState<android.graphics.Bitmap?>(null, lampiranPath) {
+                    value = withContext(Dispatchers.IO) {
+                        lampiranPath?.takeIf { File(it).exists() }
+                            ?.let { runCatching { BitmapFactory.decodeFile(it) }.getOrNull() }
                     }
                 }
+                val previewBmp = previewDimuat
                 if (previewBmp != null) {
                     Box(
                         Modifier
@@ -1307,12 +1310,14 @@ fun DialogNominalPengingat(
 fun DialogPin(
     judul: String,
     deskripsi: String,
-    onSelesai: (String) -> String?,
+    onSelesai: suspend (String) -> String?,
     onTutup: (() -> Unit)? = null,
     tombolBiometrik: (@Composable () -> Unit)? = null
 ) {
     var pin by remember { mutableStateOf("") }
     var pesan by remember { mutableStateOf("") }
+
+    val scope = rememberCoroutineScope()
 
     fun tekanAngka(digit: String) {
         if (pin.length >= 4) return
@@ -1320,10 +1325,12 @@ fun DialogPin(
         pin = baru
         pesan = ""
         if (baru.length == 4) {
-            val err = onSelesai(baru)
-            if (err != null) {
-                pesan = err
-                pin = ""
+            scope.launch {
+                val err = onSelesai(baru)
+                if (err != null) {
+                    pesan = err
+                    pin = ""
+                }
             }
         }
     }
@@ -1371,7 +1378,7 @@ fun DialogPin(
                                             .clip(CircleShape)
                                             .background(Color(0x22FFFFFF))
                                             .clickable {
-                                                if (pin.isNotEmpty()) pin = pin.dropLast(1)
+                                                if (pin.length in 1..3) pin = pin.dropLast(1)
                                             },
                                         contentAlignment = Alignment.Center
                                     ) {
