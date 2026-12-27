@@ -94,7 +94,7 @@ private val KacaBorderColor = Color(0x40FFFFFF)
 private val KacaBentukDefault = RoundedCornerShape(24.dp)
 
 // Cache brush khusus menu kaca bawah bergaya iOS Liquid Glass
-private val DaftarMenu = listOf("Beranda", "Target", "Riwayat", "Setelan")
+private val DaftarMenu = listOf("Beranda", "Target", "Riwayat", "Profil")
 private val MenuKacaOverlayBrush = Brush.linearGradient(
     listOf(Color(0x36FFFFFF), Color(0x0DFFFFFF), Color(0x24FFFFFF))
 )
@@ -610,7 +610,7 @@ class MainActivity : ComponentActivity() {
                             val daftar = when (layar) {
                                 "Target" -> daftarTarget
                                 "Riwayat" -> daftarRiwayat
-                                "Setelan" -> daftarSetelan
+                                "Profil" -> daftarSetelan
                                 else -> daftarBeranda
                             }
                             val judulKecil by remember(daftar) {
@@ -1071,7 +1071,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         }
 
-                                        "Setelan" -> {
+                                        "Profil" -> {
                                             halamanSetelan(
                                                 pengaturan = pengaturan,
                                                 tema = tema,
