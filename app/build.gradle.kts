@@ -22,8 +22,8 @@ android {
         applicationId = "id.tabungku.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 9
-        versionName = "4.4"
+        versionCode = 10
+        versionName = "4.5"
     }
 
     // Kunci rilis tetap dari GitHub Secrets; tanpa itu dipakai kunci debug

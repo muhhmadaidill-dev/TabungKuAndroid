@@ -37,8 +37,8 @@ private fun perbaruiWidget(
     val (riwayat, targets) = muatData(prefs)
     val pengaturan = muatPengaturan(prefs)
     val saldo = hitungSaldo(riwayat)
-    val totalTarget = targets.sumOf { it.nominal }
-    val progres = if (totalTarget > 0L) ((saldo * 100L) / totalTarget).toInt().coerceIn(0, 100) else 0
+    val totalTarget = targets.filter { it.diarsipkan == null }.sumOf { it.nominal }
+    val progres = if (totalTarget > 0L) ((saldoTargetAktif(riwayat, targets) * 100L) / totalTarget).toInt().coerceIn(0, 100) else 0
 
     val views = RemoteViews(context.packageName, R.layout.widget_tabungku)
     views.setTextViewText(R.id.widget_saldo, tampilNominal(saldo, pengaturan.sembunyikanSaldo))

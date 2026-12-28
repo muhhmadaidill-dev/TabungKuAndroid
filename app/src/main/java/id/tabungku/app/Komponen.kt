@@ -283,7 +283,8 @@ internal fun KartuTarget(
     kacaBrush: Brush,
     modifier: Modifier = Modifier,
     onEdit: () -> Unit,
-    onNabung: () -> Unit
+    onNabung: () -> Unit,
+    onArsipkan: () -> Unit
 ) {
     val progres = (terkumpul.toFloat() / target.nominal.coerceAtLeast(1L)).coerceIn(0f, 1f)
     val infoDeadline = remember(target, terkumpul, sembunyikanSaldo) {
@@ -315,8 +316,9 @@ internal fun KartuTarget(
                     fontSize = 12.sp
                 )
             }
-            TextButton(onClick = onNabung) {
-                Text("+ Nabung", color = aksen, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            val selesai = terkumpul >= target.nominal
+            TextButton(onClick = if (selesai) onArsipkan else onNabung) {
+                Text(if (selesai) "📦 Arsipkan" else "+ Nabung", color = aksen, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             }
         }
         Bilah(progres, aksen)

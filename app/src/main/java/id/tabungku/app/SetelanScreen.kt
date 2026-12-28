@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.Backup
@@ -53,6 +54,8 @@ fun LazyListScope.halamanSetelan(
     perangkatPunyaKunciLayar: Boolean,
     jumlahTransaksi: Int,
     jumlahTarget: Int,
+    jumlahArsip: Int,
+    onBukaArsip: () -> Unit,
     jumlahPencapaianTerbuka: Int,
     totalPencapaian: Int,
     kacaModifier: Modifier,
@@ -99,6 +102,7 @@ fun LazyListScope.halamanSetelan(
                         Menu(Icons.Rounded.SwapHoriz, "Alokasi Otomatis", "${pengaturan.aturanAlokasi.size} aturan", onBukaAlokasi),
                         Menu(Icons.Rounded.EmojiEvents, "Tantangan Nabung", "${pengaturan.tantanganList.size} aktif", onBukaTantangan),
                         Menu(Icons.Rounded.Schedule, "Simulasi Target", "Saran nabung", onBukaSimulasi),
+                        Menu(Icons.Rounded.Inventory2, "Arsip Target", "$jumlahArsip selesai", onBukaArsip),
                         Menu(Icons.Rounded.SwapHoriz, "Transfer Target", "Pindah saldo", onBukaTransfer).takeIf { jumlahTarget >= 2 }
                     ), kacaModifier, tema.aksen)
                 }

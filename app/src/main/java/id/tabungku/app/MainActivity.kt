@@ -242,7 +242,10 @@ class MainActivity : ComponentActivity() {
 
             val saldo = remember(riwayat) { hitungSaldo(riwayat) }
             val streak = remember(riwayat) { hitungStreak(riwayat) }
-            val totalTarget = remember(targets) { targets.sumOf { it.nominal } }
+            val targetAktif = remember(targets) { targets.filter { it.diarsipkan == null } }
+            val totalTarget = remember(targetAktif) { targetAktif.sumOf { it.nominal } }
+            val saldoTarget = remember(riwayat, targets) { saldoTargetAktif(riwayat, targets) }
+            var tampilArsip by remember { mutableStateOf(false) }
             val mapTarget = remember(targets) { targets.associateBy { it.id } }
             val daftarPencapaian = remember(riwayat, targets, saldo, streak) {
                 hitungPencapaian(riwayat, targets, saldo, streak)
@@ -654,7 +657,9 @@ class MainActivity : ComponentActivity() {
                                             tema = tema,
                                             perangkatPunyaKunciLayar = perangkatPunyaKunciLayar,
                                             jumlahTransaksi = riwayat.size,
-                                            jumlahTarget = targets.size,
+                                            jumlahTarget = targetAktif.size,
+                                            jumlahArsip = targets.size - targetAktif.size,
+                                            onBukaArsip = { tampilArsip = true },
                                             jumlahPencapaianTerbuka = daftarPencapaian.count { it.terbuka },
                                             totalPencapaian = daftarPencapaian.size,
                                             kacaModifier = Modifier.fillMaxWidth().kaca(kacaBrush),
@@ -746,7 +751,7 @@ class MainActivity : ComponentActivity() {
                                     when (layar) {
                                         "Beranda" -> {
                                             item(key = "saldo") {
-                                                val progres = if (totalTarget > 0) (saldo.toFloat() / totalTarget).coerceIn(0f, 1f) else 0f
+                                                val progres = if (totalTarget > 0) (saldoTarget.toFloat() / totalTarget).coerceIn(0f, 1f) else 0f
                                                 val progresHalus by animateFloatAsState(
                                                     progres, spring(stiffness = Spring.StiffnessLow), label = "progres"
                                                 )
@@ -834,7 +839,7 @@ class MainActivity : ComponentActivity() {
                                                     Spacer(Modifier.height(8.dp))
                                                     Text(
                                                         if (totalTarget > 0) {
-                                                            val label = if (targets.size > 1) "${targets.size} target" else targets.first().nama
+                                                            val label = if (targetAktif.size > 1) "${targetAktif.size} target" else targetAktif.first().nama
                                                             "${(progres * 100).toInt()}% dari ${tampilNominal(totalTarget, pengaturan.sembunyikanSaldo)} ($label)"
                                                         } else {
                                                             "Belum ada target"
@@ -865,7 +870,7 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             }
 
-                                            if (targets.isNotEmpty()) {
+                                            if (targetAktif.isNotEmpty()) {
                                                 item(key = "ringkas_target_judul") {
                                                     Row(
                                                         Modifier.fillMaxWidth(),
@@ -882,7 +887,7 @@ class MainActivity : ComponentActivity() {
                                                         )
                                                     }
                                                 }
-                                                items(targets.take(2), key = { "bt_${it.id}" }, contentType = { "target" }) { t ->
+                                                items(targetAktif.take(2), key = { "bt_${it.id}" }, contentType = { "target" }) { t ->
                                                     val terkumpul = terkumpulPerTarget[t.id] ?: 0L
                                                     KartuTarget(
                                                         target = t,
@@ -892,7 +897,12 @@ class MainActivity : ComponentActivity() {
                                                         kacaBrush = kacaBrush,
                                                         modifier = Modifier,
                                                         onEdit = { bukaEditTarget(t) },
-                                                        onNabung = { bukaTambahTransaksi("Tambah", t.id) }
+                                                        onNabung = { bukaTambahTransaksi("Tambah", t.id) },
+                                                        onArsipkan = {
+                                                            ubahPengaturan(lepasTarget(pengaturan, t.id))
+                                                            simpanSemua(riwayat, targets.map { if (it.id == t.id) it.copy(diarsipkan = System.currentTimeMillis()) else it })
+                                                            beriTahu("${t.nama} dipindahkan ke Arsip.")
+                                                        }
                                                     )
                                                 }
                                             }
@@ -949,7 +959,7 @@ class MainActivity : ComponentActivity() {
                                             item(key = "insight") {
                                                 Insight(
                                                     riwayat = riwayat,
-                                                    saldo = saldo,
+                                                    saldo = saldoTarget,
                                                     target = totalTarget,
                                                     pengaturan = pengaturan,
                                                     format = { tampilNominal(it, pengaturan.sembunyikanSaldo) },
@@ -983,7 +993,7 @@ class MainActivity : ComponentActivity() {
                                             }
 
                                             item(key = "target_ringkasan") {
-                                                val progres = if (totalTarget > 0) (saldo.toFloat() / totalTarget).coerceIn(0f, 1f) else 0f
+                                                val progres = if (totalTarget > 0) (saldoTarget.toFloat() / totalTarget).coerceIn(0f, 1f) else 0f
                                                 Column(Modifier.fillMaxWidth().kaca(kacaBrush).padding(20.dp)) {
                                                     Text("Total Semua Target", color = Pudar, fontSize = 13.sp)
                                                     Text(tampilNominal(totalTarget, pengaturan.sembunyikanSaldo), color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
@@ -991,7 +1001,7 @@ class MainActivity : ComponentActivity() {
                                                     Bilah(progres, aksen)
                                                     Spacer(Modifier.height(8.dp))
                                                     Text(
-                                                        "Saldo total: ${tampilNominal(saldo, pengaturan.sembunyikanSaldo)} (${(progres * 100).toInt()}%)",
+                                                        "Terkumpul: ${tampilNominal(saldoTarget, pengaturan.sembunyikanSaldo)} (${(progres * 100).toInt()}%)",
                                                         color = Pudar,
                                                         fontSize = 13.sp
                                                     )
@@ -1000,7 +1010,7 @@ class MainActivity : ComponentActivity() {
 
                                             fiturTab()
 
-                                            if (targets.isEmpty()) {
+                                            if (targetAktif.isEmpty()) {
                                                 item(key = "target_kosong") {
                                                     Column(
                                                         Modifier.fillMaxWidth().kaca(kacaBrush).padding(22.dp),
@@ -1016,7 +1026,7 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                             } else {
-                                                items(targets, key = { "tg_${it.id}" }, contentType = { "target" }) { t ->
+                                                items(targetAktif, key = { "tg_${it.id}" }, contentType = { "target" }) { t ->
                                                     val terkumpul = terkumpulPerTarget[t.id] ?: 0L
                                                     KartuTarget(
                                                         target = t,
@@ -1026,7 +1036,12 @@ class MainActivity : ComponentActivity() {
                                                         kacaBrush = kacaBrush,
                                                         modifier = Modifier,
                                                         onEdit = { bukaEditTarget(t) },
-                                                        onNabung = { bukaTambahTransaksi("Tambah", t.id) }
+                                                        onNabung = { bukaTambahTransaksi("Tambah", t.id) },
+                                                        onArsipkan = {
+                                                            ubahPengaturan(lepasTarget(pengaturan, t.id))
+                                                            simpanSemua(riwayat, targets.map { if (it.id == t.id) it.copy(diarsipkan = System.currentTimeMillis()) else it })
+                                                            beriTahu("${t.nama} dipindahkan ke Arsip.")
+                                                        }
                                                     )
                                                 }
                                             }
@@ -1242,7 +1257,7 @@ class MainActivity : ComponentActivity() {
                             jenisAwal = jenisDialog,
                             transaksiEdit = transaksiEdit,
                             targetDefaultId = targetDefaultId,
-                            targets = targets,
+                            targets = targets.filter { it.diarsipkan == null || it.id == transaksiEdit?.targetId },
                             saldoSaatIni = saldo,
                             pengaturan = pengaturan,
                             tema = tema,
@@ -1361,9 +1376,22 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    if (tampilArsip) {
+                        LembarArsip(
+                            targets = targets.filter { it.diarsipkan != null }.sortedByDescending { it.diarsipkan },
+                            terkumpulMap = terkumpulPerTarget,
+                            sembunyikanSaldo = pengaturan.sembunyikanSaldo,
+                            onKembalikan = { t ->
+                                simpanSemua(riwayat, targets.map { if (it.id == t.id) it.copy(diarsipkan = null) else it })
+                                beriTahu("${t.nama} dikembalikan ke daftar target.")
+                            },
+                            onTutup = { tampilArsip = false }
+                        )
+                    }
+
                     if (tampilDialogTransfer) {
                         DialogTransferTarget(
-                            targets = targets,
+                            targets = targetAktif,
                             terkumpulMap = terkumpulPerTarget,
                             tema = tema,
                             onTransfer = { asalId, tujuanId, nominal, catatan ->
@@ -1492,7 +1520,7 @@ class MainActivity : ComponentActivity() {
 
                     if (tampilDialogTemplate) {
                         DialogTemplate(
-                            targets = targets,
+                            targets = targetAktif,
                             pengaturan = pengaturan,
                             tema = tema,
                             onSimpan = { listBaru ->
@@ -1505,7 +1533,7 @@ class MainActivity : ComponentActivity() {
 
                     if (tampilDialogAlokasi) {
                         DialogAlokasiOtomatis(
-                            targets = targets,
+                            targets = targetAktif,
                             pengaturan = pengaturan,
                             tema = tema,
                             onSimpan = { listBaru ->
@@ -1518,7 +1546,7 @@ class MainActivity : ComponentActivity() {
 
                     if (tampilDialogTantangan) {
                         DialogTantangan(
-                            targets = targets,
+                            targets = targetAktif,
                             pengaturan = pengaturan,
                             tema = tema,
                             onToggleItem = { tid, idx, selesaiBaru ->
@@ -1552,7 +1580,7 @@ class MainActivity : ComponentActivity() {
 
                     if (tampilDialogSimulasi) {
                         DialogSimulasiTarget(
-                            targets = targets,
+                            targets = targetAktif,
                             terkumpulMap = terkumpulPerTarget,
                             tema = tema,
                             onTutup = { tampilDialogSimulasi = false }
@@ -1603,7 +1631,7 @@ class MainActivity : ComponentActivity() {
                     if (tampilDialogBerulang) {
                         DialogTransaksiBerulang(
                             pengaturan = pengaturan,
-                            targets = targets,
+                            targets = targetAktif,
                             onSimpan = { jadwal ->
                                 ubahPengaturan(pengaturan.copy(transaksiBerulang = jadwal))
                                 tampilDialogBerulang = false
