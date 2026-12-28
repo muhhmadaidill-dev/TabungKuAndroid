@@ -34,6 +34,12 @@ jobs:
       - name: Unit test
         run: gradle testDebugUnitTest
 
+      - name: Compile Baseline Profile generator
+        run: gradle :baselineprofile:assembleDebug
+
+      - name: Generate Baseline Profile on managed emulator
+        run: gradle :app:generateBaselineProfile
+
       - name: Siapkan kunci rilis
         if: github.event_name != 'pull_request'
         env:
