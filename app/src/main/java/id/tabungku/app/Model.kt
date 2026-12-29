@@ -1155,11 +1155,8 @@ fun gabungData(
 }
 
 private fun escapeCsv(nilai: String): String {
-    val awal = nilai.trimStart()
-    val perluApostrof = awal.startsWith("=") || awal.startsWith("+") || awal.startsWith("-") || awal.startsWith("@")
-    val teksAman = if (perluApostrof) "'$nilai" else nilai
-    val perluKutip = teksAman.contains(',') || teksAman.contains('"') || teksAman.contains('\n') || teksAman.contains('\r')
-    val aman = teksAman.replace("\"", "\"\"")
+    val perluKutip = nilai.contains(',') || nilai.contains('"') || nilai.contains('\n') || nilai.contains('\r')
+    val aman = nilai.replace("\"", "\"\"")
     return if (perluKutip) "\"$aman\"" else aman
 }
 
