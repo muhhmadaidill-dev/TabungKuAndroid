@@ -22,11 +22,11 @@ android {
         applicationId = "id.tabungku.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 7
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.coerceAtLeast(8) ?: 8
         versionName = "4.2"
     }
 
-    // Kunci rilis tetap dari GitHub Secrets; tanpa itu dipakai kunci debug
+    // Build rilis hanya memakai kunci rilis; tidak memakai kunci debug sebagai cadangan.
     val berkasKunci = System.getenv("KUNCI_BERKAS")
     signingConfigs {
         if (!berkasKunci.isNullOrBlank()) {
@@ -47,7 +47,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.findByName("rilis") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("rilis")
         }
     }
 

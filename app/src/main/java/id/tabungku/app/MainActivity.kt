@@ -7,6 +7,7 @@ import android.app.KeyguardManager
 import android.app.TimePickerDialog
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -138,6 +139,13 @@ private fun batasWaktuFilter(filter: String): Long {
 }
 
 class MainActivity : ComponentActivity() {
+    private var pemantauCadangan: SharedPreferences.OnSharedPreferenceChangeListener? = null
+
+    override fun onStop() {
+        super.onStop()
+        jadwalkanCadangan(this, jedaDetik = 0)
+    }
+
     private var bukaNabungDariIntent by mutableStateOf(false)
     private var bukaAmbilDariIntent by mutableStateOf(false)
 
@@ -171,6 +179,12 @@ class MainActivity : ComponentActivity() {
         }
 
         val prefs = getSharedPreferences("tabungku", MODE_PRIVATE)
+        val konteksAplikasi = applicationContext
+        pemantauCadangan = SharedPreferences.OnSharedPreferenceChangeListener { _, kunci ->
+            if (kunci != KEY_CADANGAN_TERAKHIR && kunci?.startsWith("pin_") != true) {
+                jadwalkanCadangan(konteksAplikasi)
+            }
+        }.also { prefs.registerOnSharedPreferenceChangeListener(it) }
         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
         val perangkatPunyaKunciLayar = keyguard.isDeviceSecure
 
@@ -1657,8 +1671,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onSelesai = { input ->
                                 if (mode == "matikan") {
-                                    if (!verifikasiPin(input, pengaturan.pinHash).valid) {
-                                        "PIN salah. Coba lagi."
+                                    val verifikasi = verifikasiPinDenganBatas(input, pengaturan.pinHash, prefs)
+                                    if (!verifikasi.valid) {
+                                        pesanPinSalah(verifikasi, "PIN salah. Coba lagi.")
                                     } else {
                                         ubahPengaturan(
                                             pengaturan.copy(
@@ -1740,7 +1755,7 @@ class MainActivity : ComponentActivity() {
                                 judul = "TabungKu Terkunci",
                                 deskripsi = "Masukkan 4 digit PIN untuk melanjutkan.",
                                 onSelesai = { input ->
-                                    val verifikasi = verifikasiPin(input, pengaturan.pinHash)
+                                    val verifikasi = verifikasiPinDenganBatas(input, pengaturan.pinHash, prefs)
                                     if (verifikasi.valid) {
                                         if (verifikasi.perluUpgrade) {
                                             ubahPengaturan(pengaturan.copy(pinHash = hashPin(input)))
@@ -1749,7 +1764,7 @@ class MainActivity : ComponentActivity() {
                                         terkunci = false
                                         null
                                     } else {
-                                        "PIN tidak cocok. Coba lagi."
+                                        pesanPinSalah(verifikasi, "PIN tidak cocok. Coba lagi.")
                                     }
                                 },
                                 tombolBiometrik = if (pengaturan.biometrikAktif && perangkatPunyaKunciLayar) {

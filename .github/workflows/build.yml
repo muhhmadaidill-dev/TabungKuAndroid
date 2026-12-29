@@ -38,13 +38,15 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           KUNCI_BASE64: ${{ secrets.KUNCI_BASE64 }}
+          KUNCI_SANDI: ${{ secrets.KUNCI_SANDI }}
         run: |
-          if [ -n "$KUNCI_BASE64" ]; then
-            echo "$KUNCI_BASE64" | base64 -d > "$RUNNER_TEMP/rilis.p12"
-            echo "KUNCI_BERKAS=$RUNNER_TEMP/rilis.p12" >> "$GITHUB_ENV"
-          else
-            echo "::warning::KUNCI_BASE64 belum diatur, APK memakai kunci debug"
+          if [ -z "$KUNCI_BASE64" ] || [ -z "$KUNCI_SANDI" ]; then
+            echo "::error::KUNCI_BASE64 dan KUNCI_SANDI wajib diatur untuk build rilis."
+            exit 1
           fi
+          printf '%s' "$KUNCI_BASE64" | base64 -d > "$RUNNER_TEMP/rilis.p12"
+          keytool -list -keystore "$RUNNER_TEMP/rilis.p12" -storetype PKCS12 -storepass "$KUNCI_SANDI" -alias tabungku >/dev/null
+          echo "KUNCI_BERKAS=$RUNNER_TEMP/rilis.p12" >> "$GITHUB_ENV"
 
       - name: Build APK
         run: |
