@@ -179,9 +179,10 @@ class MainActivity : ComponentActivity() {
         }
 
         val prefs = getSharedPreferences("tabungku", MODE_PRIVATE)
+        val konteksAplikasi = applicationContext
         pemantauCadangan = SharedPreferences.OnSharedPreferenceChangeListener { _, kunci ->
             if (kunci != KEY_CADANGAN_TERAKHIR && kunci?.startsWith("pin_") != true) {
-                jadwalkanCadangan(this)
+                jadwalkanCadangan(konteksAplikasi)
             }
         }.also { prefs.registerOnSharedPreferenceChangeListener(it) }
         val keyguard = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
