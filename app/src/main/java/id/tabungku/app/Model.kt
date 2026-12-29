@@ -455,7 +455,7 @@ fun prosesTransaksiBerulang(
 
         val waktunya = when (rule.frekuensi) {
             "Harian" -> true
-            "Mingguan" -> calSekarang.get(Calendar.DAY_OF_WEEK) == rule.hariEksekusi.coerceIn(1, 7)
+            "Mingguan" -> calSekarang.get(Calendar.DAY_OF_WEEK) >= rule.hariEksekusi.coerceIn(1, 7)
             else -> calSekarang.get(Calendar.DAY_OF_MONTH) >= rule.hariEksekusi.coerceIn(1, 28)
         }
 
