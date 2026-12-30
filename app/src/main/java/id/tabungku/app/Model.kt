@@ -471,7 +471,7 @@ fun prosesTransaksiBerulang(
 
         val waktunya = when (rule.frekuensi) {
             "Harian" -> true
-            "Mingguan" -> calSekarang.get(Calendar.DAY_OF_WEEK) == rule.hariEksekusi.coerceIn(1, 7)
+            "Mingguan" -> calSekarang.get(Calendar.DAY_OF_WEEK) >= rule.hariEksekusi.coerceIn(1, 7)
             else -> calSekarang.get(Calendar.DAY_OF_MONTH) >= rule.hariEksekusi.coerceIn(1, 28)
         }
 
@@ -1172,29 +1172,46 @@ private fun escapeCsv(nilai: String): String {
     return if (perluKutip) "\"$aman\"" else aman
 }
 
-private fun parseBarisCsv(baris: String): List<String> {
-    val hasil = mutableListOf<String>()
-    val sb = StringBuilder()
+private fun parseCsv(teks: String): List<List<String>> {
+    val baris = mutableListOf<List<String>>()
+    val kolom = mutableListOf<String>()
+    val nilai = StringBuilder()
     var dalamKutip = false
     var i = 0
-    while (i < baris.length) {
-        val c = baris[i]
+
+    fun selesaiKolom() {
+        kolom.add(nilai.toString())
+        nilai.setLength(0)
+    }
+
+    fun selesaiBaris() {
+        selesaiKolom()
+        if (kolom.any { it.isNotBlank() }) baris.add(kolom.toList())
+        kolom.clear()
+    }
+
+    while (i < teks.length) {
+        val c = teks[i]
         when {
-            c == '"' && dalamKutip && i + 1 < baris.length && baris[i + 1] == '"' -> {
-                sb.append('"')
+            c == '"' && dalamKutip && i + 1 < teks.length && teks[i + 1] == '"' -> {
+                nilai.append('"')
                 i++
             }
             c == '"' -> dalamKutip = !dalamKutip
-            c == ',' && !dalamKutip -> {
-                hasil.add(sb.toString())
-                sb.setLength(0)
+            c == ',' && !dalamKutip -> selesaiKolom()
+            c == '\n' && !dalamKutip -> selesaiBaris()
+            c == '\r' && !dalamKutip -> {
+                selesaiBaris()
+                if (i + 1 < teks.length && teks[i + 1] == '\n') i++
             }
-            else -> sb.append(c)
+            else -> nilai.append(c)
         }
         i++
     }
-    hasil.add(sb.toString())
-    return hasil
+
+    if (dalamKutip) throw IllegalArgumentException("Format CSV tidak valid: tanda kutip tidak berpasangan.")
+    if (nilai.isNotEmpty() || kolom.isNotEmpty()) selesaiBaris()
+    return baris
 }
 
 fun eksporCsv(
@@ -1205,7 +1222,7 @@ fun eksporCsv(
     val namaTarget = targets.associate { it.id to it.nama }
     val fmtTanggal = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
     val sb = StringBuilder()
-    sb.appendLine("Tanggal,Jenis,Nominal,Kategori,Target,Dompet,Transfer,Catatan")
+    sb.appendLine("Tanggal,Jenis,Nominal,Kategori,Target,Dompet,Transfer,Catatan,ID")
     riwayat.forEach { t ->
         val tanggal = if (t.waktu > 0L) fmtTanggal.format(Date(t.waktu)) else ""
         val jenis = if (t.judul == "Tambah") "Nabung" else "Ambil"
@@ -1220,33 +1237,34 @@ fun eksporCsv(
                 escapeCsv(target),
                 escapeCsv(dompet),
                 if (t.isTransfer) "Ya" else "Tidak",
-                escapeCsv(t.catatan)
+                escapeCsv(t.catatan),
+                escapeCsv(t.id)
             ).joinToString(",")
         )
     }
     return sb.toString()
 }
 
-// Impor transaksi dari CSV (mendukung format lama 7 kolom maupun v4 8 kolom)
+// Impor transaksi dari CSV lama 7 kolom, v4 8 kolom, atau format kini dengan ID.
 fun imporCsv(
     teks: String,
     targets: List<TargetTabungan>,
     pengaturan: PengaturanApp? = null
 ): List<Transaksi> {
-    val lines = teks.lines().map { it.trimEnd('\r') }.filter { it.isNotBlank() }
-    if (lines.size <= 1) return emptyList()
+    val baris = parseCsv(teks)
+    if (baris.size <= 1) return emptyList()
 
-    val header = parseBarisCsv(lines.first()).map { it.trim().lowercase(Locale.US) }
+    val header = baris.first().map { it.trim().lowercase(Locale.US) }
     val idxDompet = header.indexOf("dompet")
     val idxTransfer = header.indexOf("transfer")
     val idxCatatan = header.indexOf("catatan")
+    val idxId = header.indexOf("id")
 
     val mapTarget = targets.associateBy { it.nama.lowercase(Locale.getDefault()) }
     val mapDompet = daftarDompet(pengaturan).associateBy { it.nama.lowercase(Locale.getDefault()) }
     val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
 
-    return lines.drop(1).mapNotNull { baris ->
-        val kolom = parseBarisCsv(baris)
+    return baris.drop(1).mapNotNull { kolom ->
         if (kolom.size < 3) return@mapNotNull null
         val tglRaw = kolom.getOrNull(0)?.trim().orEmpty()
         val waktu = runCatching {
@@ -1269,9 +1287,11 @@ fun imporCsv(
         val transferRaw = if (idxTransfer >= 0) kolom.getOrNull(idxTransfer)?.trim().orEmpty().lowercase(Locale.getDefault()) else ""
         val isTransfer = transferRaw == "ya" || transferRaw == "true" || transferRaw == "1"
 
-        val catatan = if (idxCatatan >= 0) kolom.getOrNull(idxCatatan)?.trim().orEmpty() else ""
+        val catatan = if (idxCatatan >= 0) kolom.getOrNull(idxCatatan).orEmpty() else ""
+        val id = if (idxId >= 0) kolom.getOrNull(idxId)?.trim().orEmpty().ifBlank { UUID.randomUUID().toString() } else UUID.randomUUID().toString()
 
         Transaksi(
+            id = id,
             judul = judul,
             jumlah = jumlah,
             waktu = waktu,

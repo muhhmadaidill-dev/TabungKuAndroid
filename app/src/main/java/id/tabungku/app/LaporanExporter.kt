@@ -88,7 +88,7 @@ fun eksporLaporanPdf(
     }
 
     fun tulisFooter() {
-        canvas.drawText("Dibuat oleh TabungKu v4.0 • By Muhammad Aidil", 44f, 822f, catSub)
+        canvas.drawText("Dibuat oleh TabungKu v4.5 • By Muhammad Aidil", 44f, 822f, catSub)
         canvas.drawText("Hal. $nomorHalaman", 515f, 822f, catSub)
     }
 
