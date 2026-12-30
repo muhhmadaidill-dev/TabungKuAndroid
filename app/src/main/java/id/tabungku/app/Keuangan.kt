@@ -13,6 +13,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.style.TextAlign
 import java.io.OutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
@@ -182,7 +185,11 @@ private fun tulisPdf(keluaran: OutputStream, judul: String, r: RingkasanBulan) {
 private fun folderFoto(context: Context) = File(context.filesDir, "struk_keuangan")
 
 /** Simpan salinan kecil foto struk di penyimpanan aplikasi. */
-private fun simpanFotoStruk(context: Context, uri: Uri): String = runCatching {
+private fun simpanFotoStruk(context: Context, uri: Uri): String =
+    simpanFotoKecil(context, uri, folderFoto(context))
+
+/** Simpan foto diperkecil (maks. 1600 px) di [folder]; mengembalikan nama file. */
+internal fun simpanFotoKecil(context: Context, uri: Uri, folder: File): String = runCatching {
     val ukur = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, ukur) }
     var skala = 1
@@ -199,7 +206,7 @@ private fun simpanFotoStruk(context: Context, uri: Uri): String = runCatching {
     if (derajat != 0f) {
         gambar = Bitmap.createBitmap(gambar, 0, 0, gambar.width, gambar.height, Matrix().apply { postRotate(derajat) }, true)
     }
-    val berkas = File(folderFoto(context).apply { mkdirs() }, "${UUID.randomUUID()}.jpg")
+    val berkas = File(folder.apply { mkdirs() }, "${UUID.randomUUID()}.jpg")
     berkas.outputStream().use { gambar.compress(Bitmap.CompressFormat.JPEG, 80, it) }
     berkas.name
 }.getOrDefault("")
@@ -308,13 +315,17 @@ fun LayarKeuangan(
         catatan = c.catatan; foto = c.foto; pesan = ""; waktu = c.waktu; konfirmasiHapus = false; formTampil = true
     }
 
+    val scope = rememberCoroutineScope()
+
     fun pindai(uri: Uri) {
         memindai = true
         bacaStruk(context, uri) { baris ->
+          scope.launch {
+            val tersimpan = withContext(Dispatchers.IO) { simpanFotoStruk(context, uri) }
             memindai = false
             bukaForm(false)
             kategori = "Belanja"
-            foto = simpanFotoStruk(context, uri)
+            foto = tersimpan
             val total = baris?.let { tebakTotalStruk(it) }
             if (total != null) nominal = total.toString()
             catatan = baris?.firstOrNull { b -> b.count { it.isLetter() } >= 4 }?.take(40).orEmpty()
@@ -323,6 +334,7 @@ fun LayarKeuangan(
                 total == null -> "Total tidak ditemukan. Isi nominalnya sendiri."
                 else -> "Periksa lagi nominalnya sebelum disimpan."
             }
+          }
         }
     }
 
@@ -522,26 +534,37 @@ fun LayarKeuangan(
     }
 
     if (formTampil) {
-        AlertDialog(
+        LembarForm(
             onDismissRequest = { tutupForm() },
-            title = { Text((if (idEdit.isEmpty()) "Catat " else "Ubah ") + if (masuk) "Pemasukan" else "Pengeluaran") },
-            text = {
+            judul = (if (masuk) "💰 " else "💸 ") + (if (idEdit.isEmpty()) "Catat " else "Ubah ") + if (masuk) "Pemasukan" else "Pengeluaran",
+            tombol = "Simpan",
+            tombolAktif = (nominal.toLongOrNull() ?: 0L) > 0L,
+            onTombol = {
+                val baru = CatatanUang(
+                    id = idEdit.ifEmpty { UUID.randomUUID().toString() }, masuk = masuk, jumlah = nominal.toLong(),
+                    kategori = kategori, catatan = catatan.trim(), waktu = waktu, foto = foto
+                )
+                onUbah((daftar.filterNot { it.id == baru.id } + baru).sortedByDescending { it.waktu })
+                formTampil = false
+            }
+        ) {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (pesan.isNotEmpty()) Text(pesan, fontSize = 13.sp)
                     OutlinedTextField(
                         value = nominal,
                         onValueChange = { v -> nominal = v.filter { it.isDigit() }.take(9) },
                         label = { Text("Nominal (Rp)") },
+                        modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         supportingText = { nominal.toLongOrNull()?.let { Text(rupiah(it)) } },
                         singleLine = true
                     )
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         (if (masuk) UANG_MASUK else UANG_KELUAR).forEach { k ->
-                            FilterChip(selected = kategori == k, onClick = { kategori = k }, label = { Text(k) })
+                            FilterChip(selected = kategori == k, onClick = { kategori = k }, label = { Text("${emojiUntukKategori(k)} $k") })
                         }
                     }
-                    OutlinedTextField(value = catatan, onValueChange = { catatan = it.take(60) }, label = { Text("Catatan") }, singleLine = true)
+                    OutlinedTextField(value = catatan, onValueChange = { catatan = it.take(60) }, label = { Text("Catatan") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     TextButton(onClick = {
                         val kal = Calendar.getInstance().apply { timeInMillis = waktu }
                         DatePickerDialog(context, { _, t, b, h ->
@@ -556,31 +579,18 @@ fun LayarKeuangan(
                         }
                     }) { Text(if (konfirmasiHapus) "Ketuk sekali lagi untuk menghapus" else "Hapus catatan", color = Color(0xFFB3261E)) }
                 }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = (nominal.toLongOrNull() ?: 0L) > 0L,
-                    onClick = {
-                        val baru = CatatanUang(
-                            id = idEdit.ifEmpty { UUID.randomUUID().toString() }, masuk = masuk, jumlah = nominal.toLong(),
-                            kategori = kategori, catatan = catatan.trim(), waktu = waktu, foto = foto
-                        )
-                        onUbah((daftar.filterNot { it.id == baru.id } + baru).sortedByDescending { it.waktu })
-                        formTampil = false
-                    }
-                ) { Text("Simpan") }
-            },
-            dismissButton = { TextButton(onClick = { tutupForm() }) { Text("Batal") } }
-        )
+        }
     }
 
     if (lihatFoto.isNotEmpty()) {
-        val gambar = remember(lihatFoto) { BitmapFactory.decodeFile(File(folderFoto(context), lihatFoto).path) }
+        val gambar by produceState<Bitmap?>(null, lihatFoto) {
+            value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(File(folderFoto(context), lihatFoto).path) }
+        }
         AlertDialog(
             onDismissRequest = { lihatFoto = "" },
             text = {
                 if (gambar == null) Text("Foto tidak tersedia di HP ini.")
-                else Image(gambar.asImageBitmap(), contentDescription = "Foto struk", modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp))
+                else Image(gambar!!.asImageBitmap(), contentDescription = "Foto struk", modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp))
             },
             confirmButton = { TextButton(onClick = { lihatFoto = "" }) { Text("Tutup") } }
         )
@@ -588,18 +598,17 @@ fun LayarKeuangan(
 
     if (formBudget) {
         var isi by rememberSaveable { mutableStateOf(if (budget > 0) budget.toString() else "") }
-        AlertDialog(
+        LembarForm(
             onDismissRequest = { formBudget = false },
-            title = { Text("Anggaran bulanan") },
-            text = {
+            judul = "🎯 Anggaran Bulanan",
+            tombol = "Simpan Anggaran",
+            onTombol = { onUbahBudget(isi.toLongOrNull() ?: 0L); formBudget = false }
+        ) {
                 OutlinedTextField(
                     value = isi, onValueChange = { v -> isi = v.filter { it.isDigit() }.take(10) },
                     label = { Text("Batas (Rp), kosongkan untuk mematikan") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true
                 )
-            },
-            confirmButton = { TextButton(onClick = { onUbahBudget(isi.toLongOrNull() ?: 0L); formBudget = false }) { Text("Simpan") } },
-            dismissButton = { TextButton(onClick = { formBudget = false }) { Text("Batal") } }
-        )
+        }
     }
 }

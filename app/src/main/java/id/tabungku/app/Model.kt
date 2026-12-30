@@ -33,7 +33,8 @@ data class TargetTabungan(
     val nominal: Long,
     val dibuat: Long = System.currentTimeMillis(),
     val emoji: String = "🎯",
-    val deadline: Long? = null
+    val deadline: Long? = null,
+    val diarsipkan: Long? = null
 )
 
 data class KategoriItem(
@@ -195,7 +196,10 @@ fun emojiUntukKategori(kategori: String, pengaturan: PengaturanApp? = null): Str
         "bonus" -> "🎁"
         "hadiah" -> "🎉"
         "usaha" -> "📈"
-        "jajan" -> "🍜"
+        "jajan", "makan" -> "🍜"
+        "uang saku" -> "👛"
+        "transport" -> "🚗"
+        "hiburan" -> "🎮"
         "belanja" -> "🛍️"
         "tagihan" -> "🧾"
         "darurat" -> "🚨"
@@ -259,6 +263,18 @@ fun terkumpulUntukTarget(riwayat: List<Transaksi>, targetId: String): Long =
     riwayat.filter { it.targetId == targetId }
         .sumOf { if (it.judul == "Tambah") it.jumlah else -it.jumlah }
         .coerceAtLeast(0L)
+
+/** Saldo yang dihitung untuk target aktif: uang milik target yang sudah diarsipkan tidak ikut. */
+fun saldoTargetAktif(riwayat: List<Transaksi>, targets: List<TargetTabungan>): Long =
+    (hitungSaldo(riwayat) - targets.filter { it.diarsipkan != null }.sumOf { terkumpulUntukTarget(riwayat, it.id) })
+        .coerceAtLeast(0L)
+
+/** Lepaskan target yang diarsipkan dari jadwal, template, dan tantangan agar tidak diisi lagi. */
+fun lepasTarget(p: PengaturanApp, targetId: String): PengaturanApp = p.copy(
+    transaksiBerulang = p.transaksiBerulang.map { if (it.targetId == targetId) it.copy(targetId = null) else it },
+    templateTransaksi = p.templateTransaksi.map { if (it.targetId == targetId) it.copy(targetId = null) else it },
+    tantanganList = p.tantanganList.map { if (it.targetId == targetId) it.copy(targetId = null) else it }
+)
 
 // Hitung saldo masing-masing dompet / sumber dana
 fun saldoPerDompet(
@@ -521,16 +537,10 @@ fun hitungKebutuhanDeadline(target: TargetTabungan, terkumpul: Long, sembunyi: B
 
 
 // Salin gambar struk yang dipilih user ke folder internal app agar tetap aman & terbaca
-fun simpanGambarStruk(context: Context, uri: Uri): String? = runCatching {
-    val dir = File(context.filesDir, "struk").apply { mkdirs() }
-    val targetFile = File(dir, "struk_${System.currentTimeMillis()}.jpg")
-    context.contentResolver.openInputStream(uri)?.use { input ->
-        targetFile.outputStream().use { output ->
-            input.copyTo(output)
-        }
-    } ?: return null
-    targetFile.absolutePath
-}.getOrNull()
+fun simpanGambarStruk(context: Context, uri: Uri): String? {
+    val nama = simpanFotoKecil(context, uri, File(context.filesDir, "struk"))
+    return nama.takeIf { it.isNotEmpty() }?.let { File(context.filesDir, "struk/$it").absolutePath }
+}
 
 private const val KEY_RIWAYAT_LEGACY = "riwayat"
 private const val KEY_TARGET_LEGACY = "target"
@@ -658,7 +668,7 @@ fun simpanPengaturan(prefs: SharedPreferences, p: PengaturanApp) {
         .putString(KEY_TANTANGAN_JSON, tantanganKeJsonArray(p.tantanganList).toString())
         .putBoolean(KEY_AUTOBACKUP_AKTIF, p.autoBackupAktif)
         .putString(KEY_AUTOBACKUP_URI, p.autoBackupUri)
-        .putLong(KEY_AUTOBACKUP_TERAKHIR, p.autoBackupTerakhir)
+        .putLong(KEY_AUTOBACKUP_TERAKHIR, maxOf(p.autoBackupTerakhir, prefs.getLong(KEY_AUTOBACKUP_TERAKHIR, 0L)))
         .apply()
 }
 
@@ -1063,6 +1073,7 @@ internal fun targetsKeJsonArray(targets: List<TargetTabungan>): JSONArray =
                     .put("dibuat", t.dibuat)
                     .put("emoji", t.emoji)
                     .put("deadline", t.deadline ?: JSONObject.NULL)
+                    .put("diarsipkan", t.diarsipkan ?: JSONObject.NULL)
             )
         }
     }
@@ -1082,7 +1093,8 @@ internal fun parseTargetsJson(arr: JSONArray): List<TargetTabungan> =
                     nominal = nominal,
                     dibuat = obj.optLong("dibuat", System.currentTimeMillis()),
                     emoji = obj.optString("emoji", "🎯").ifBlank { "🎯" },
-                    deadline = deadlineRaw
+                    deadline = deadlineRaw,
+                    diarsipkan = if (obj.isNull("diarsipkan")) null else obj.optLong("diarsipkan", 0L).takeIf { it > 0L }
                 )
             )
         }

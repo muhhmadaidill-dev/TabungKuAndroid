@@ -22,8 +22,8 @@ android {
         applicationId = "id.tabungku.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.coerceAtLeast(8) ?: 8
-        versionName = "4.2"
+        versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.coerceAtLeast(11) ?: 11
+        versionName = "4.5"
     }
 
     // Build rilis hanya memakai kunci rilis; tidak memakai kunci debug sebagai cadangan.

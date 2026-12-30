@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Inventory2
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.Backup
@@ -53,6 +54,8 @@ fun LazyListScope.halamanSetelan(
     perangkatPunyaKunciLayar: Boolean,
     jumlahTransaksi: Int,
     jumlahTarget: Int,
+    jumlahArsip: Int,
+    onBukaArsip: () -> Unit,
     jumlahPencapaianTerbuka: Int,
     totalPencapaian: Int,
     kacaModifier: Modifier,
@@ -91,47 +94,33 @@ fun LazyListScope.halamanSetelan(
 
     // Fitur dipindahkan ke tab yang paling relevan.
     item(key = "fitur_tersebar") {
-        Column(modifier = kacaModifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             when (bagian) {
                 "Target" -> {
                     JudulSeksiSetelan("Fitur Target", Icons.Rounded.EmojiEvents, tema.aksen)
-                    BarisKlikSetelan(Icons.Rounded.SwapHoriz, "Alokasi Otomatis (Split)",
-                        nilai = "${pengaturan.aturanAlokasi.size} aturan", onClick = onBukaAlokasi)
-                    GarisHalus()
-                    BarisKlikSetelan(Icons.Rounded.EmojiEvents, "Tantangan Nabung",
-                        nilai = "${pengaturan.tantanganList.size} aktif", onClick = onBukaTantangan)
-                    GarisHalus()
-                    BarisKlikSetelan(Icons.Rounded.Schedule, "Kalkulator Simulasi Target",
-                        subjudul = "Hitung saran nabung harian / mingguan / bulanan", onClick = onBukaSimulasi)
-                    if (jumlahTarget >= 2) {
-                        GarisHalus()
-                        BarisKlikSetelan(Icons.Rounded.SwapHoriz, "Transfer Antar Target",
-                            subjudul = "Pindah saldo antar target dengan aman", onClick = onBukaTransfer)
-                    }
+                    KisiMenu(listOfNotNull(
+                        Menu(Icons.Rounded.SwapHoriz, "Alokasi Otomatis", "${pengaturan.aturanAlokasi.size} aturan", onBukaAlokasi),
+                        Menu(Icons.Rounded.EmojiEvents, "Tantangan Nabung", "${pengaturan.tantanganList.size} aktif", onBukaTantangan),
+                        Menu(Icons.Rounded.Schedule, "Simulasi Target", "Saran nabung", onBukaSimulasi),
+                        Menu(Icons.Rounded.Inventory2, "Arsip Target", "$jumlahArsip selesai", onBukaArsip),
+                        Menu(Icons.Rounded.SwapHoriz, "Transfer Target", "Pindah saldo", onBukaTransfer).takeIf { jumlahTarget >= 2 }
+                    ), kacaModifier, tema.aksen)
                 }
                 "Riwayat" -> {
                     JudulSeksiSetelan("Pengelolaan Transaksi", Icons.Rounded.Payments, tema.aksen)
-                    BarisKlikSetelan(Icons.Rounded.AccountBalanceWallet, "Dompet & Sumber Dana",
-                        nilai = "${daftarDompet(pengaturan).size} dompet", onClick = onBukaDompet)
-                    GarisHalus()
-                    BarisKlikSetelan(Icons.Rounded.Payments, "Template Transaksi Cepat",
-                        nilai = "${pengaturan.templateTransaksi.size} preset", onClick = onBukaTemplate)
-                    GarisHalus()
-                    BarisKlikSetelan(Icons.Rounded.Autorenew, "Transaksi Berulang",
-                        nilai = "${pengaturan.transaksiBerulang.size} jadwal", onClick = onBukaBerulang)
-                    GarisHalus()
-                    BarisKlikSetelan(Icons.Rounded.Category, "Kategori Kustom",
-                        nilai = "${pengaturan.kategoriKustomMasuk.size + pengaturan.kategoriKustomKeluar.size} item",
-                        onClick = onBukaKategoriKustom)
+                    KisiMenu(listOf(
+                        Menu(Icons.Rounded.AccountBalanceWallet, "Dompet & Sumber Dana", "${daftarDompet(pengaturan).size} dompet", onBukaDompet),
+                        Menu(Icons.Rounded.Payments, "Transaksi Cepat", "${pengaturan.templateTransaksi.size} preset", onBukaTemplate),
+                        Menu(Icons.Rounded.Autorenew, "Transaksi Berulang", "${pengaturan.transaksiBerulang.size} jadwal", onBukaBerulang),
+                        Menu(Icons.Rounded.Category, "Kategori Kustom", "${pengaturan.kategoriKustomMasuk.size + pengaturan.kategoriKustomKeluar.size} item", onBukaKategoriKustom)
+                    ), kacaModifier, tema.aksen)
                 }
                 else -> {
-                    JudulSeksiSetelan("Profil", Icons.Rounded.Person, tema.aksen)
-                    BarisKlikSetelan(Icons.Rounded.Person, "Nama Panggilan",
-                        nilai = pengaturan.namaPanggilan.ifBlank { "Atur" }, onClick = onUbahNamaPanggilan)
-                    GarisHalus()
-                    BarisKlikSetelan(Icons.Rounded.EmojiEvents, "Pencapaian (Badges)",
-                        subjudul = "$jumlahPencapaianTerbuka dari $totalPencapaian terbuka",
-                        onClick = onBukaPencapaian)
+                    KepalaProfil(pengaturan.namaPanggilan, "Ketuk untuk ubah nama", tema.aksen, kacaModifier, onUbahNamaPanggilan)
+                    KisiMenu(listOf(
+                        Menu(Icons.Rounded.EmojiEvents, "Pencapaian", "$jumlahPencapaianTerbuka dari $totalPencapaian terbuka", onBukaPencapaian),
+                        Menu(Icons.Rounded.Backup, "Cadangan & Laporan", "$jumlahTransaksi transaksi", onBukaBackup)
+                    ), kacaModifier, tema.aksen)
                 }
             }
         }
@@ -423,7 +412,7 @@ fun LazyListScope.halamanSetelan(
                     Text("By Muhammad Aidil", color = Color(0xB3FFFFFF), fontSize = 12.sp)
                 }
                 Text(
-                    "v4.2",
+                    "v4.5",
                     color = tema.aksen,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
@@ -506,7 +495,7 @@ private fun BarisKlikSetelan(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Icon(ikon, contentDescription = null, tint = warnaIkon, modifier = Modifier.size(20.dp))
+        LencanaIkon(ikon, warnaIkon)
         Column(Modifier.weight(1f)) {
             Text(judul, color = warnaJudul, fontSize = 14.sp, fontWeight = FontWeight.Medium)
             if (!subjudul.isNullOrBlank()) {

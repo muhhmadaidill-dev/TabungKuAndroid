@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 private const val DB_NAME = "tabungku.db"
-private const val DB_VERSION = 1
+private const val DB_VERSION = 2
 
 private const val TABLE_TRANSAKSI = "transaksi"
 private const val TABLE_TARGET = "target_tabungan"
@@ -48,21 +48,22 @@ class TabungKuDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                 nominal INTEGER NOT NULL,
                 dibuat INTEGER NOT NULL,
                 emoji TEXT NOT NULL,
-                deadline INTEGER
+                deadline INTEGER,
+                diarsipkan INTEGER
             )
             """.trimIndent()
         )
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Siapkan migrasi skema masa depan di sini
+        if (oldVersion < 2) db.execSQL("ALTER TABLE $TABLE_TARGET ADD COLUMN diarsipkan INTEGER")
     }
 
     fun muatSemua(): Pair<List<Transaksi>, List<TargetTabungan>> {
         val db = readableDatabase
         val targets = buildList {
             db.rawQuery(
-                "SELECT id, nama, nominal, dibuat, emoji, deadline FROM $TABLE_TARGET ORDER BY dibuat ASC",
+                "SELECT id, nama, nominal, dibuat, emoji, deadline, diarsipkan FROM $TABLE_TARGET ORDER BY dibuat ASC",
                 null
             ).use { c ->
                 while (c.moveToNext()) {
@@ -73,7 +74,8 @@ class TabungKuDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                             nominal = c.getLong(2),
                             dibuat = c.getLong(3),
                             emoji = c.getString(4).ifBlank { "🎯" },
-                            deadline = if (c.isNull(5)) null else c.getLong(5).takeIf { it > 0L }
+                            deadline = if (c.isNull(5)) null else c.getLong(5).takeIf { it > 0L },
+                            diarsipkan = if (c.isNull(6)) null else c.getLong(6).takeIf { it > 0L }
                         )
                     )
                 }
@@ -123,6 +125,7 @@ class TabungKuDbHelper(context: Context) : SQLiteOpenHelper(context, DB_NAME, nu
                     put("dibuat", t.dibuat)
                     put("emoji", t.emoji)
                     if (t.deadline != null) put("deadline", t.deadline) else putNull("deadline")
+                    if (t.diarsipkan != null) put("diarsipkan", t.diarsipkan) else putNull("diarsipkan")
                 }
                 check(db.insertWithOnConflict(TABLE_TARGET, null, cv, SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
                     "Gagal menyimpan target tabungan ke database."

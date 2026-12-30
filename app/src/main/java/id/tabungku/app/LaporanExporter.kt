@@ -32,7 +32,7 @@ fun eksporLaporanPdf(
     var canvas = halaman.canvas
 
     val saldo = hitungSaldo(riwayat)
-    val totalTarget = targets.sumOf { it.nominal }
+    val totalTarget = targets.filter { it.diarsipkan == null }.sumOf { it.nominal }
 
     val labelPeriode: String
     val transaksiPeriode: List<Transaksi>
@@ -88,7 +88,7 @@ fun eksporLaporanPdf(
     }
 
     fun tulisFooter() {
-        canvas.drawText("Dibuat oleh TabungKu v4.0 • By Muhammad Aidil", 44f, 822f, catSub)
+        canvas.drawText("Dibuat oleh TabungKu v4.5 • By Muhammad Aidil", 44f, 822f, catSub)
         canvas.drawText("Hal. $nomorHalaman", 515f, 822f, catSub)
     }
 
@@ -239,8 +239,8 @@ fun eksporKartuRingkasanPng(
 
     val saldo = hitungSaldo(riwayat)
     val streak = hitungStreak(riwayat)
-    val totalTarget = targets.sumOf { it.nominal }
-    val pct = if (totalTarget > 0L) ((saldo * 100L) / totalTarget).toInt().coerceIn(0, 100) else 0
+    val totalTarget = targets.filter { it.diarsipkan == null }.sumOf { it.nominal }
+    val pct = if (totalTarget > 0L) ((saldoTargetAktif(riwayat, targets) * 100L) / totalTarget).toInt().coerceIn(0, 100) else 0
     val namaBulan = SimpleDateFormat("MMMM yyyy", Locale("in", "ID")).format(Date())
 
     val pBrand = Paint(Paint.ANTI_ALIAS_FLAG).apply {
